@@ -44,7 +44,11 @@ done
 set -e
 dir="$1"; shift
 cd ~/"$dir"
-for f in "$@"; do python3 -m py_compile "$f.new"; done
+# Vérification de syntaxe dans un dossier temporaire : __pycache__ peut
+# appartenir à root (l'interface tourne en root) et refuser l'écriture.
+check_dir=$(mktemp -d)
+for f in "$@"; do PYTHONPYCACHEPREFIX="$check_dir" python3 -m py_compile "$f.new"; done
+rm -rf "$check_dir"
 ts=$(date +%Y%m%d_%H%M%S)
 mkdir -p archives
 for f in "$@"; do
@@ -55,7 +59,9 @@ for f in "$@"; do
     mv "$f.new" "$f"
     echo "  installé  $f"
 done
-rm -rf __pycache__ outils/__pycache__
+# Cache Python appartenant éventuellement à root : sans importance, Python
+# recompile tout fichier source plus récent que son cache.
+rm -rf __pycache__ outils/__pycache__ 2>/dev/null || true
 REMOTE
 
 if [ "${1:-}" = "--restart" ]; then
