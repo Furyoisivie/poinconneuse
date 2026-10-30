@@ -1,0 +1,6 @@
+# Fins de ligne Linux partout : le code tourne sur la Raspberry Pi et
+# deploy.sh doit rester exécutable par bash.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.npz binary
