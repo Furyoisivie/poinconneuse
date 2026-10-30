@@ -299,7 +299,7 @@ class CNCInterface(ctk.CTk):
         # Interface web (mêmes réglages que l'écran), accessible par QR code.
         self.web = None
         if web_app is not None:
-            self.web = web_app.WebServer(self.camera)
+            self.web = web_app.WebServer(self.camera, self.link)
             if self.web.error:
                 self.log_event(f"ERREUR : interface web non démarrée ({self.web.error})")
 
@@ -1235,7 +1235,9 @@ class CNCInterface(ctk.CTk):
         from datetime import datetime
 
         line = f"[{datetime.now():%H:%M:%S}] {message}"
-        print(line)
+        # flush : sinon les lignes restent en mémoire et n'arrivent pas tout de
+        # suite dans le journal du service (journalctl -u cnc_kiosk).
+        print(line, flush=True)
 
         if hasattr(self, "event_log"):
             self.event_log.configure(state="normal")

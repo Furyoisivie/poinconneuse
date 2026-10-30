@@ -330,5 +330,45 @@ class LinkTest(unittest.TestCase):
         self.assertGreaterEqual(self.link.stats["bad_frames"], 1)
 
 
+class WebStatusTest(unittest.TestCase):
+    """L'état de la liaison est lisible à distance via /api/status."""
+
+    class FakeWorker:
+        detection_enabled = True
+        fps = 0.0
+        error = None
+
+        def snapshot(self):
+            return {"id": 0, "raw": None, "annotated": None, "mask": None, "eyes": []}
+
+    def test_liaison_dans_api_status(self):
+        try:
+            import web_app
+        except ImportError as exc:  # Flask absent
+            self.skipTest(str(exc))
+        to_slave, to_pi = Pipe(), Pipe()
+        slave = SlaveSim(to_slave, to_pi)
+        slave.start()
+        link = slave_link.SlaveLink(serial_factory=lambda: FakeSerial(to_slave, to_pi))
+        link.start()
+        try:
+            client = web_app.create_app(self.FakeWorker(), link).test_client()
+            self.assertTrue(wait_for(lambda: link.online and link.rtt_ms is not None, 0.5))
+            status = client.get("/api/status").get_json()["link"]
+            self.assertTrue(status["online"])
+            self.assertEqual(status["state"], "IDLE")
+            self.assertIsNotNone(status["rtt_ms"])
+            self.assertEqual(status["baudrate"], 115200)
+            slave.paused = True
+            self.assertTrue(wait_for(lambda: client.get("/api/status").get_json()["link"]["online"] is False, 1.0))
+        finally:
+            link.close(send_stop=False)
+            slave.stop_flag = True
+
+        # Sans liaison fournie, le champ existe et vaut null.
+        self.assertIsNone(web_app.create_app(self.FakeWorker()).test_client()
+                          .get("/api/status").get_json()["link"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -56,7 +56,11 @@ class SlaveLink:
         self.remote_state = None
         self.remote_jog = None
         self.error = None
-        self.stats = collections.Counter()
+        # Clés créées d'avance : le serveur web peut les lire pendant que le
+        # thread de liaison les incrémente, sans que le dictionnaire change de taille.
+        self.stats = collections.Counter({k: 0 for k in (
+            "retransmits", "timeouts", "bad_frames", "crc_errors",
+            "remote_nak", "read_errors", "write_errors")})
 
         self._ser = None
         self._thread = None
@@ -93,6 +97,20 @@ class SlaveLink:
     @property
     def running(self):
         return self._thread is not None and self._thread.is_alive()
+
+    def summary(self):
+        """État de la liaison, pour l'API web (/api/status)."""
+        rtt = self.rtt_ms
+        return {
+            "online": self.online,
+            "rtt_ms": round(rtt, 1) if rtt is not None else None,
+            "state": self.remote_state,
+            "jog": self.remote_jog,
+            "port": self.port,
+            "baudrate": self.baudrate,
+            "error": self.error,
+            "stats": dict(self.stats),
+        }
 
     def jog_start(self, direction):
         if direction not in DIRECTIONS:
