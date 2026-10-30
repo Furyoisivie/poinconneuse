@@ -1,13 +1,13 @@
 import math
+import queue
 import subprocess
 import socket
 import threading
-import time
-import serial
 import customtkinter as ctk
 import cv2
 from PIL import Image, ImageDraw
 
+import slave_link
 import vision
 
 try:
@@ -16,6 +16,10 @@ except ImportError as exc:
     # Flask absent : la GUI fonctionne, sans l'interface web.
     print(f"Interface web indisponible : {exc}")
     web_app = None
+
+# Liaison série avec le slave (doit correspondre au firmware).
+UART_PORT = "/dev/serial0"
+UART_BAUDRATE = 115200
 
 # Taille de l'aperçu caméra dans la GUI (ratio 4:3 du capteur).
 PREVIEW_SIZE = (320, 240)
@@ -268,28 +272,11 @@ class CNCInterface(ctk.CTk):
         self.grid_rowconfigure(1, weight=1)
 
         self._active_jog = None
-
-        # Liaison UART Raspberry Pi -> contrôleur CNC
-        # Le heartbeat envoie PING toutes les 500 ms et attend PONG.
-        self.uart = None
         self.uart_online = None
-        self.uart_last_pong = None
-        self.uart_rx_buffer = bytearray()
-        self.uart_ping_interval = 0.5
-        self.uart_timeout = 1.5
-        self.uart_next_ping = 0.0
-        self.uart_monitor_started_at = time.monotonic()
-        try:
-            self.uart = serial.Serial(
-                port="/dev/serial0",
-                baudrate=9600,
-                timeout=0,
-                write_timeout=0.2
-            )
-            print("UART prête : /dev/serial0 à 9600 bauds")
-        except (serial.SerialException, OSError) as exc:
-            print(f"ERREUR : ouverture UART impossible : {exc}")
-            self.uart = None
+
+        # Liaison UART avec le slave : thread dédié (slave_link.py), trames
+        # avec CRC et accusés de réception, heartbeat à 10 Hz, jog homme mort.
+        self.link = slave_link.SlaveLink(port=UART_PORT, baudrate=UART_BAUDRATE)
 
         self.build_top_bar()
         self.build_controls_panel()
@@ -316,8 +303,11 @@ class CNCInterface(ctk.CTk):
             if self.web.error:
                 self.log_event(f"ERREUR : interface web non démarrée ({self.web.error})")
 
-        # Surveillance UART indépendante de la caméra, sans attente bloquante.
-        self._uart_job = self.after(50, self.uart_monitor_tick)
+        # Démarre la liaison après la construction de l'écran (les évènements
+        # sont affichés dans l'historique).
+        if self.link.start():
+            print(f"UART prête : {UART_PORT} à {UART_BAUDRATE} bauds")
+        self._uart_job = self.after(20, self.poll_link_events)
 
     # ==========================================
     # CONSTRUCTION DE L'INTERFACE
@@ -595,99 +585,88 @@ class CNCInterface(ctk.CTk):
             self.web.stop()
         if getattr(self, "camera", None) is not None:
             self.camera.stop()
-        if self.uart is not None:
-            try:
-                self.uart.close()
-            except Exception:
-                pass
-            self.uart = None
+        if getattr(self, "link", None) is not None:
+            self.link.close()
 
         super().destroy()
 
-    # --- SURVEILLANCE UART : HEARTBEAT PING/PONG ---
+    # --- LIAISON AVEC LE SLAVE (évènements du thread slave_link) ---
+    def poll_link_events(self):
+        """Affiche les évènements de la liaison (thread UART) toutes les 20 ms."""
+        self._uart_job = None
+        if self._closing:
+            return
+        try:
+            while True:
+                event = self.link.events.get_nowait()
+                kind = event[0]
+                if kind == "link":
+                    self.set_uart_status(event[1], event[2])
+                elif kind == "result":
+                    self.on_command_result(*event[1:])
+                elif kind == "event":
+                    self.on_slave_event(event[1])
+                elif kind == "status":
+                    pass  # état distant affiché avec le temps aller-retour
+                elif kind == "log":
+                    self.log_event(event[1])
+        except queue.Empty:
+            pass
+
+        if self.uart_online:
+            rtt = self.link.rtt_ms
+            state = self.link.remote_state or "?"
+            text = f"●  Liaison OK · {state}" + (f" · {rtt:.0f} ms" if rtt is not None else "")
+            if self.uart_status_label.cget("text") != text:
+                self.uart_status_label.configure(text=text, text_color=OK)
+
+        self._uart_job = self.after(20, self.poll_link_events)
+
     def set_uart_status(self, online, reason=None):
         """Met à jour l'indicateur et journalise uniquement les changements d'état."""
         previous = self.uart_online
         self.uart_online = online
 
         if online:
-            self.uart_status_label.configure(
-                text="●  UART connecté",
-                text_color=OK
-            )
+            self.uart_status_label.configure(text="●  Liaison OK", text_color=OK)
             if previous is None:
-                self.log_event("UART : microcontrôleur détecté (PONG reçu)")
+                self.log_event("Liaison : microcontrôleur détecté")
             elif previous is False:
-                self.log_event("UART : communication rétablie")
+                self.log_event("Liaison : communication rétablie")
         else:
-            self.uart_status_label.configure(
-                text="●  UART déconnecté",
-                text_color=DANGER
-            )
+            self.uart_status_label.configure(text="●  Liaison perdue", text_color=DANGER)
             if previous is not False:
-                # L'ESP8266 coupe lui-même le jog quand il ne reçoit plus
+                # Le slave coupe lui-même le jog quand il ne reçoit plus
                 # rien : on oublie le jog actif pour rester cohérent avec lui.
                 if self._active_jog is not None:
                     self.log_event(f"JOG {self._active_jog} annulé (liaison perdue)")
                     self._active_jog = None
-                detail = reason or "aucune réponse PONG depuis 1,5 s"
+                detail = reason or "aucune réponse"
                 self.log_event(
-                    "ERREUR UART : communication avec le microcontrôleur perdue — "
+                    "ERREUR liaison : communication avec le microcontrôleur perdue — "
                     f"{detail}. Vérifier le branchement et la liaison série."
                 )
 
-    def uart_monitor_tick(self):
-        """Lit les réponses UART et envoie périodiquement PING sans bloquer la GUI."""
-        self._uart_job = None
-        if self._closing:
-            return
-
-        now = time.monotonic()
-
-        if self.uart is not None and self.uart.is_open:
-            try:
-                # timeout=0 : la lecture est non bloquante.
-                available = self.uart.in_waiting
-                if available:
-                    self.uart_rx_buffer.extend(self.uart.read(available))
-
-                # Évite une croissance infinie si du bruit arrive sans LF.
-                if len(self.uart_rx_buffer) > 1024:
-                    self.uart_rx_buffer = self.uart_rx_buffer[-256:]
-
-                # Les réponses sont des lignes ASCII terminées par LF (CRLF accepté).
-                while b"\n" in self.uart_rx_buffer:
-                    raw_line, _, remaining = self.uart_rx_buffer.partition(b"\n")
-                    self.uart_rx_buffer = bytearray(remaining)
-                    # Retire les octets parasites (ex. bootloader ESP8266 au
-                    # démarrage) qui empêcheraient de reconnaître "PONG".
-                    response = bytes(
-                        b for b in raw_line if 0x20 <= b <= 0x7E
-                    ).decode("ascii").strip()
-                    if response.upper().endswith("PONG"):
-                        self.uart_last_pong = now
-                        self.set_uart_status(True)
-
-                # Envoie PING toutes les 500 ms. Les autres lignes reçues sont ignorées.
-                if now >= self.uart_next_ping:
-                    self.uart.write(b"PING\n")
-                    self.uart.flush()
-                    self.uart_next_ping = now + self.uart_ping_interval
-
-            except (serial.SerialException, OSError) as exc:
-                self.set_uart_status(False, reason=f"erreur d'E/S ({exc})")
-                self.uart_next_ping = now + self.uart_ping_interval
+    def on_command_result(self, name, ok, detail):
+        if ok:
+            # Le relâchement d'un jog est fréquent : pas de ligne par confirmation.
+            if name != "JOGSTOP":
+                self.log_event(f"{name} confirmé")
+        elif name == "STOP":
+            # Le STOP a été renvoyé ~0,5 s sans confirmation : alarme visible.
+            self.uart_status_label.configure(text="●  STOP NON CONFIRMÉ", text_color=DANGER)
+            self.log_event(f"ALARME : STOP non confirmé par le slave ({detail}) — "
+                           "utiliser l'arrêt d'urgence matériel")
         else:
-            self.uart_next_ping = now + self.uart_ping_interval
+            self.log_event(f"ERREUR : {name} refusé ou perdu ({detail})")
 
-        # Déclare la liaison perdue si aucun PONG n'arrive dans le délai imparti.
-        if self.uart_last_pong is None:
-            if now - self.uart_monitor_started_at >= self.uart_timeout:
-                self.set_uart_status(False)
-        elif now - self.uart_last_pong >= self.uart_timeout:
-            self.set_uart_status(False)
-
-        self._uart_job = self.after(50, self.uart_monitor_tick)
+    def on_slave_event(self, code):
+        messages = {
+            "BOOT": "Slave : démarrage du microcontrôleur",
+            "LINKLOST": "Slave : liaison perdue, mouvements arrêtés",
+            "JOGTIMEOUT": "Slave : jog arrêté (plus de signal de maintien)",
+        }
+        self.log_event(messages.get(code, f"Slave : évènement {code}"))
 
     # --- LOGIQUE CAMÉRA ---
     # La capture et la détection tournent dans vision.CameraWorker : la GUI
@@ -1062,18 +1041,15 @@ class CNCInterface(ctk.CTk):
 
     def home_machine(self):
         self.stop_current_jog()
-        if self.send_uart_command("HOME"):
-            self.log_event("Commande HOME envoyée")
-
-        # TODO : transmettre G28 au STM32 via le protocole de communication.
+        self.link.home()
+        self.log_event("HOME envoyé")
 
     def stop_machine(self):
-        self.stop_current_jog()
-        if self.send_uart_command("STOP"):
-            self.log_event("Commande STOP envoyée")
-
-        # TODO : envoyer une commande STOP au STM32 et définir le comportement
-        # sûr côté firmware (arrêt des mouvements, désactivation si approprié).
+        # Prioritaire : passe devant toute autre commande et est renvoyé
+        # jusqu'à confirmation (voir slave_link.SlaveLink.stop).
+        self._active_jog = None
+        self.link.stop()
+        self.log_event("STOP envoyé")
 
     # --- BOUTON D'ALIMENTATION ---
     def power_button_press(self, event=None):
@@ -1273,20 +1249,6 @@ class CNCInterface(ctk.CTk):
 
             self.event_log.configure(state="disabled")
 
-    def send_uart_command(self, command):
-        """Envoie une commande terminée par un saut de ligne via UART."""
-        if self.uart is None or not self.uart.is_open:
-            self.log_event("ERREUR UART : liaison série indisponible")
-            return False
-
-        try:
-            self.uart.write((command + "\n").encode("ascii"))
-            self.uart.flush()
-            return True
-        except (serial.SerialException, OSError) as exc:
-            self.log_event(f"ERREUR UART : {exc}")
-            return False
-
     def bind_direction_events(self, button, direction):
         bind_button_parts(
             button, "<ButtonPress-1>",
@@ -1300,35 +1262,23 @@ class CNCInterface(ctk.CTk):
         if self._active_jog == direction:
             return "break"
 
-        # Une seule direction active à la fois.
-        self.stop_current_jog()
-
-        command = f"JOG {direction} FLAG ON"
-        if self.send_uart_command(command):
-            self._active_jog = direction
-            self.log_event(f"{command} envoyé")
-
+        # Une seule direction active à la fois. Le thread de liaison renvoie
+        # JOG toutes les 100 ms tant que le bouton est maintenu.
+        self._active_jog = direction
+        self.link.jog_start(direction)
+        self.log_event(f"JOG {direction} démarré")
         return "break"
-
 
     def direction_release(self, event=None):
         if self._active_jog is not None:
             self.stop_current_jog()
 
-
     def stop_current_jog(self):
         if self._active_jog is not None:
             direction = self._active_jog
             self._active_jog = None
-
-            command = f"JOG {direction} FLAG OFF"
-            if self.send_uart_command(command):
-                self.log_event(f"{command} envoyé")
-            else:
-                self.log_event(
-                    f"ATTENTION : {command} non transmis, l'axe peut encore bouger"
-                )
-
+            self.link.jog_stop()
+            self.log_event(f"JOG {direction} arrêté")
 
     def direction_button_action(self, direction):
         """Envoie un déplacement ponctuel, distance exprimée en mm."""
@@ -1353,13 +1303,11 @@ class CNCInterface(ctk.CTk):
         # Arrête d'abord un éventuel mouvement Jog continu.
         self.stop_current_jog()
 
-        # Protocole proposé : MOVE <direction> <distance_mm>
-        command = f"MOVE {direction} {distance:g}"
-
-        if self.send_uart_command(command):
-            self.log_event(f"{command} envoyé (distance en mm)")
-        else:
-            self.log_event(f"Échec d'envoi : {command}")
+        # Distance transmise en micromètres entiers (pas de décimales à
+        # décoder côté microcontrôleur).
+        micrometers = int(round(distance * 1000))
+        self.link.move(direction, micrometers)
+        self.log_event(f"MOVE {direction} {distance:g} mm envoyé")
 
     def toggle_history_visibility(self):
         """Affiche ou masque l'historique des commandes."""
