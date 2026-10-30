@@ -1,0 +1,15 @@
+{
+  "zone_outer_radius": 250,
+  "zone_inner_radius": 25,
+  "zone_offset_x": 0,
+  "zone_offset_y": 0,
+  "dark_auto": true,
+  "dark_threshold": 100,
+  "sat_threshold": 255,
+  "blur_px": 5,
+  "line_kernel_px": 31,
+  "close_kernel_px": 7,
+  "min_radius": 30,
+  "max_radius": 90,
+  "min_circularity": 0.75
+}
