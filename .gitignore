@@ -1,0 +1,39 @@
+# --- Python ---
+__pycache__/
+*.pyc
+*.new
+
+# Sauvegardes manuelles (l'historique Git les remplace)
+archives/
+*.bak
+*.bak_*
+*_backup_*.py
+*_avant_*.py
+
+# Images et fichiers de test temporaires
+*.npz
+/tmp/
+
+# --- KiCad ---
+*.lck
+~*.lck
+*.kicad_prl
+_autosave-*
+*-backups/
+.history/
+fp-info-cache
+analysis/
+*.kicad_pcb-bak
+*.kicad_sch-bak
+
+# --- Arduino / compilation ---
+build/
+.pio/
+
+# --- Éditeurs / système ---
+.vscode/
+.idea/
+.claude/
+Thumbs.db
+desktop.ini
+.DS_Store
