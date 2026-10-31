@@ -42,17 +42,55 @@ $<seq>,<CMD>[,<arg>...]*<CRC>
 - `CRC` : CRC-8 (polynôme 0x07, init 0x00) des octets entre `$` et `*`,
   en hexadécimal. Implémenté dans `pi/protocol.py` et dans le firmware.
 
+Version du protocole : **2** (`PROTOCOL_VERSION` dans `pi/protocol.py` et
+dans le firmware, à incrémenter des deux côtés à chaque changement incompatible).
+
 | Pi → slave | Réponse | Rôle |
 |---|---|---|
-| `HB` (toutes les 100 ms) | `ST,<IDLE\|JOG\|FAULT>,<jog>` | Heartbeat ; la Pi mesure le temps aller-retour |
-| `JOG,<X+\|X-\|Y+\|Y->` (toutes les 100 ms tant que le bouton est maintenu) | `ACK` | Jog « homme mort » |
-| `JOGSTOP` | `ACK` | Relâchement du bouton |
-| `STOP` | `ACK` | Arrêt prioritaire |
-| `MOVE,<dir>,<µm>` | `ACK` / `NAK,RANGE` | Déplacement relatif, en micromètres entiers |
-| `HOME` | `ACK` | Prise d'origine |
+| `HB` (toutes les 100 ms) | `ST,<état>,<jog>,<origine 0\|1>,<x_µm>,<y_µm>,<défaut>` | Heartbeat ; la Pi mesure le temps aller-retour |
+| `VER` (à chaque connexion et après `EV,BOOT`) | `ACK,<version>,<nom>` | Firmware incompatible → mouvements bloqués côté Pi |
+| `JOG,<X+\|X-\|Y+\|Y->` (toutes les 100 ms tant que le bouton est maintenu) | `ACK` / `NAK,<BUSY\|FAULT\|LIMIT>` | Jog « homme mort » |
+| `JOGSTOP` | `ACK` | Relâchement du bouton (n'arrête pas un MOVE/HOME) |
+| `STOP` | `ACK` | Arrêt prioritaire, toujours accepté |
+| `MOVE,<dir>,<µm>` | `ACK` / `NAK,<RANGE\|BUSY\|FAULT\|NOHOME\|LIMIT>` | Déplacement relatif, en micromètres entiers |
+| `HOME` | `ACK` / `NAK,<BUSY\|FAULT>` | Prise d'origine (X puis Y) |
+| `RESET` | `ACK` / `NAK,ESTOP` | Acquittement d'un défaut |
 | trame invalide | `NAK,<CRC\|FMT\|ARG\|UNK\|LEN>` | |
 
-Messages spontanés du slave : `EV,BOOT`, `EV,LINKLOST`, `EV,JOGTIMEOUT`.
+L'`ACK` d'un `MOVE`/`HOME` veut dire « mouvement commencé » ; la fin est
+signalée par `EV,DONE,<seq>` ou `EV,ABORTED,<seq>` (même `seq` que la commande).
+
+Messages spontanés du slave : `EV,BOOT,<version>`, `EV,LINKLOST`,
+`EV,JOGTIMEOUT`, `EV,SOFTLIMIT`, `EV,DONE,<seq>`, `EV,ABORTED,<seq>`,
+`EV,FAULT,<LIMIT|ESTOP|HOME>`.
+
+**État machine du slave**
+
+```
+          JOG ┌─────┐ JOGSTOP / STOP / homme mort / bout de course
+        ┌────►│ JOG ├──────────────┐
+        │     └─────┘              ▼
+     ┌──┴───┐  MOVE (origine faite) ┌────────┐  arrivée (EV,DONE) / STOP (EV,ABORTED)
+     │ IDLE ├──────────────────────►│ MOVING ├──────► IDLE
+     └──┬───┘                       └────────┘
+        │ HOME  ┌────────┐ X puis Y : recherche du fin de course mini, recul à 0
+        └──────►│ HOMING ├──────► IDLE, origine faite (EV,DONE)
+                └────────┘
+
+  tout état ──► FAULT : LINK  liaison perdue          → s'efface au retour de la liaison
+                        LIMIT fin de course touché    → RESET + nouvelle origine
+                        ESTOP arrêt d'urgence          → RESET refusé tant qu'il est enfoncé
+                        HOME  fin de course introuvable → RESET + nouvelle origine
+```
+
+- Un seul mouvement à la fois (`NAK,BUSY`), aucun `MOVE` avant une origine (`NAK,NOHOME`).
+- Origine faite : `MOVE` et jog limités à la course utile `0..AXIS_MAX_UM` (à
+  régler dans le firmware) ; sans origine, seuls les fins de course protègent.
+- Sur l'écran, le bouton **HOME** acquitte un défaut puis refait l'origine.
+- Sur le prototype LOLIN, les axes, fins de course et l'arrêt d'urgence sont
+  **simulés** dans la « couche mouvement » du firmware (`motionBegin`,
+  `motionHalt`, `motionUpdate`, `hwLimitMin/Max`, `hwEstop`) : c'est la seule
+  partie à réécrire pour le STM32 (STEP/DIR des TMC2209, entrées capteurs).
 
 **Sécurités**
 

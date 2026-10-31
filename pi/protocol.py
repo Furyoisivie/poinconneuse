@@ -16,6 +16,10 @@ Doit rester identique à firmware/lolin_slave/Programme_slave/Programme_slave.in
 
 from typing import List, NamedTuple
 
+# Version du protocole, renvoyée par le slave (EV,BOOT,<v> et réponse à VER).
+# À incrémenter des deux côtés à chaque changement incompatible.
+PROTOCOL_VERSION = 2
+
 
 class ProtocolError(ValueError):
     pass

@@ -21,6 +21,25 @@ except ImportError as exc:
 UART_PORT = "/dev/serial0"
 UART_BAUDRATE = 115200
 
+# États du slave, tels qu'affichés dans le voyant de liaison.
+SLAVE_STATE_LABELS = {
+    "IDLE": "Prêt", "JOG": "Jog", "MOVING": "Déplacement",
+    "HOMING": "Prise d'origine", "FAULT": "Défaut",
+}
+SLAVE_FAULT_LABELS = {
+    "LINK": "liaison perdue", "LIMIT": "fin de course touché",
+    "ESTOP": "arrêt d'urgence", "HOME": "fin de course d'origine introuvable",
+}
+# Motifs de refus (NAK) renvoyés par le slave.
+SLAVE_NAK_LABELS = {
+    "NOHOME": "prise d'origine (HOME) à faire d'abord",
+    "BUSY": "un mouvement est déjà en cours",
+    "FAULT": "slave en défaut, appuyer sur HOME pour acquitter",
+    "LIMIT": "hors de la course de la machine",
+    "RANGE": "distance hors limites",
+    "ESTOP": "arrêt d'urgence enfoncé",
+}
+
 # Taille de l'aperçu caméra dans la GUI (ratio 4:3 du capteur).
 PREVIEW_SIZE = (320, 240)
 
@@ -273,6 +292,7 @@ class CNCInterface(ctk.CTk):
 
         self._active_jog = None
         self.uart_online = None
+        self._stop_alarm = False
 
         # Liaison UART avec le slave : thread dédié (slave_link.py), trames
         # avec CRC et accusés de réception, heartbeat à 10 Hz, jog homme mort.
@@ -604,23 +624,47 @@ class CNCInterface(ctk.CTk):
                     self.set_uart_status(event[1], event[2])
                 elif kind == "result":
                     self.on_command_result(*event[1:])
+                elif kind == "done":
+                    self.on_motion_done(*event[1:])
                 elif kind == "event":
-                    self.on_slave_event(event[1])
+                    self.on_slave_event(event[1], event[2])
                 elif kind == "status":
-                    pass  # état distant affiché avec le temps aller-retour
+                    self.on_slave_status(*event[1:])
+                elif kind == "firmware":
+                    self.on_firmware(event[1], event[2])
                 elif kind == "log":
                     self.log_event(event[1])
         except queue.Empty:
             pass
 
         if self.uart_online:
-            rtt = self.link.rtt_ms
-            state = self.link.remote_state or "?"
-            text = f"●  Liaison OK · {state}" + (f" · {rtt:.0f} ms" if rtt is not None else "")
+            text, color = self.link_status_text()
             if self.uart_status_label.cget("text") != text:
-                self.uart_status_label.configure(text=text, text_color=OK)
+                self.uart_status_label.configure(text=text, text_color=color)
 
         self._uart_job = self.after(20, self.poll_link_events)
+
+    def link_status_text(self):
+        """Texte et couleur du voyant quand la liaison est établie."""
+        link = self.link
+        if self._stop_alarm:
+            return "●  STOP NON CONFIRMÉ", DANGER
+        if link.compatible is False:
+            return "●  Firmware incompatible", DANGER
+        state = link.remote_state or "?"
+        if state == "FAULT":
+            return f"●  Défaut {link.remote_fault or '?'}", DANGER
+        parts = [SLAVE_STATE_LABELS.get(state, state)]
+        color = OK
+        if link.remote_homed is False:
+            parts.append("sans origine")
+            color = WARN
+        elif link.remote_pos_um is not None:
+            x, y = link.remote_pos_um
+            parts.append(f"X {x / 1000:.3f}  Y {y / 1000:.3f}")
+        if link.rtt_ms is not None:
+            parts.append(f"{link.rtt_ms:.0f} ms")
+        return "●  " + " · ".join(parts), color
 
     def set_uart_status(self, online, reason=None):
         """Met à jour l'indicateur et journalise uniquement les changements d'état."""
@@ -649,24 +693,57 @@ class CNCInterface(ctk.CTk):
 
     def on_command_result(self, name, ok, detail):
         if ok:
+            if name == "STOP":
+                self._stop_alarm = False
             # Le relâchement d'un jog est fréquent : pas de ligne par confirmation.
-            if name != "JOGSTOP":
+            if name.startswith(("MOVE", "HOME")):
+                self.log_event(f"{name} en cours")
+            elif name != "JOGSTOP":
                 self.log_event(f"{name} confirmé")
         elif name == "STOP":
-            # Le STOP a été renvoyé ~0,5 s sans confirmation : alarme visible.
+            # Le STOP a été renvoyé ~0,5 s sans confirmation : alarme visible
+            # jusqu'au prochain STOP confirmé.
+            self._stop_alarm = True
             self.uart_status_label.configure(text="●  STOP NON CONFIRMÉ", text_color=DANGER)
             self.log_event(f"ALARME : STOP non confirmé par le slave ({detail}) — "
                            "utiliser l'arrêt d'urgence matériel")
         else:
-            self.log_event(f"ERREUR : {name} refusé ou perdu ({detail})")
+            code = detail.split(",")[-1] if detail else ""
+            reason = SLAVE_NAK_LABELS.get(code, detail or "sans détail")
+            if name.startswith("JOG "):
+                # Le jog refusé n'est plus renvoyé : le bouton redevient libre.
+                self._active_jog = None
+            self.log_event(f"REFUSÉ : {name} — {reason}")
 
-    def on_slave_event(self, code):
+    def on_motion_done(self, name, ok, detail):
+        if ok:
+            self.log_event(f"{name} terminé")
+        else:
+            self.log_event(f"ATTENTION : {name} interrompu ({detail})")
+
+    def on_slave_status(self, state, jog, homed, fault):
+        # Seuls les défauts sont journalisés ; le reste est dans le voyant.
+        if state == "FAULT" and fault and fault != "LINK":
+            self.log_event(f"DÉFAUT slave : {SLAVE_FAULT_LABELS.get(fault, fault)} — "
+                           "appuyer sur HOME pour acquitter et refaire l'origine")
+
+    def on_firmware(self, compatible, description):
+        if compatible:
+            self.log_event(f"Firmware : {description}")
+        else:
+            self.log_event(f"ERREUR firmware incompatible : {description}. "
+                           "Mouvements bloqués : flasher le firmware du dépôt.")
+
+    def on_slave_event(self, code, args=()):
+        if code == "FAULT":
+            return  # journalisé avec l'état (on_slave_status)
         messages = {
-            "BOOT": "Slave : démarrage du microcontrôleur",
+            "BOOT": "Slave : démarrage du microcontrôleur — prise d'origine nécessaire",
             "LINKLOST": "Slave : liaison perdue, mouvements arrêtés",
             "JOGTIMEOUT": "Slave : jog arrêté (plus de signal de maintien)",
+            "SOFTLIMIT": "Slave : jog arrêté en bout de course",
         }
-        self.log_event(messages.get(code, f"Slave : évènement {code}"))
+        self.log_event(messages.get(code, f"Slave : évènement {code} {','.join(args)}".strip()))
 
     # --- LOGIQUE CAMÉRA ---
     # La capture et la détection tournent dans vision.CameraWorker : la GUI
@@ -1041,6 +1118,12 @@ class CNCInterface(ctk.CTk):
 
     def home_machine(self):
         self.stop_current_jog()
+        fault = self.link.remote_fault
+        if self.link.remote_state == "FAULT" and fault not in (None, "LINK"):
+            # Après un défaut, la position n'est plus fiable : HOME acquitte
+            # le défaut puis refait la prise d'origine.
+            self.link.reset()
+            self.log_event(f"Acquittement du défaut {fault}")
         self.link.home()
         self.log_event("HOME envoyé")
 

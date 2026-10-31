@@ -5,21 +5,30 @@ Liaison UART fiable avec le microcontrôleur « slave » (protocole de protocol.
 Tourne dans son propre thread, indépendamment de l'affichage : un écran qui
 rame ou une image caméra lente ne retarde ni le heartbeat, ni un STOP.
 
-- Heartbeat HB toutes les 100 ms ; le slave répond ST,<état>,<jog>.
+- Heartbeat HB toutes les 100 ms ; le slave répond
+  ST,<état>,<jog>,<origine>,<x_um>,<y_um>,<défaut>.
   Liaison déclarée perdue après 400 ms sans trame valide (au lieu de 1,5 s).
   Le temps aller-retour est mesuré à chaque heartbeat.
+- À chaque (re)connexion et à chaque démarrage du slave, la version du
+  protocole est vérifiée (VER) ; un firmware incompatible bloque les
+  mouvements (le STOP reste toujours envoyé).
 - Chaque commande attend un ACK/NAK portant le même numéro de séquence ;
   sans réponse, elle est renvoyée à l'identique (le slave ne la rejoue pas).
+- MOVE/HOME : l'ACK signifie « mouvement commencé » ; la fin arrive par
+  EV,DONE,<seq> ou EV,ABORTED,<seq>.
 - Jog « homme mort » : tant qu'un jog est demandé, JOG est renvoyé toutes
-  les 100 ms ; le slave s'arrête seul s'il n'en reçoit plus.
+  les 100 ms ; le slave s'arrête seul s'il n'en reçoit plus. Un jog refusé
+  (limite, défaut, mouvement en cours) n'est plus renvoyé.
 - STOP passe devant toutes les autres commandes et est renvoyé toutes les
   40 ms jusqu'à confirmation (≈ 0,5 s), puis signalé en échec.
 
 La GUI lit les évènements dans `events` (file thread-safe) :
     ("link", online: bool, raison: str | None)
-    ("status", état: str, jog: str)
-    ("result", nom: str, ok: bool, détail: str)
-    ("event", code: str)            # message spontané du slave
+    ("status", état: str, jog: str, origine: bool | None, défaut: str | None)
+    ("result", nom: str, ok: bool, détail: str)     # ACK / NAK d'une commande
+    ("done", nom: str, ok: bool, détail: str)       # fin d'un MOVE / HOME
+    ("event", code: str, args: list)                # message spontané du slave
+    ("firmware", compatible: bool, description: str)
     ("log", texte: str)
 """
 
@@ -33,6 +42,7 @@ import serial
 import protocol
 
 DIRECTIONS = ("X+", "X-", "Y+", "Y-")
+MOTION_COMMANDS = ("MOVE", "HOME")
 
 
 class SlaveLink:
@@ -55,6 +65,11 @@ class SlaveLink:
         self.rtt_ms = None
         self.remote_state = None
         self.remote_jog = None
+        self.remote_homed = None      # None : firmware sans état machine
+        self.remote_pos_um = None     # (x, y) en µm
+        self.remote_fault = None      # "LINK", "LIMIT", "ESTOP", "HOME" ou None
+        self.firmware = None          # (version, nom) renvoyés par VER
+        self.compatible = None        # None tant que VER n'a pas répondu
         self.error = None
         # Clés créées d'avance : le serveur web peut les lire pendant que le
         # thread de liaison les incrémente, sans que le dictionnaire change de taille.
@@ -67,6 +82,7 @@ class SlaveLink:
         self._stop_event = threading.Event()
         self._outbox = collections.deque()
         self._pending = {}
+        self._motion = {}             # seq -> nom des MOVE/HOME en cours
         self._hb_sent = {}
         self._rx = bytearray()
         self._seq = 0
@@ -101,11 +117,18 @@ class SlaveLink:
     def summary(self):
         """État de la liaison, pour l'API web (/api/status)."""
         rtt = self.rtt_ms
+        pos = self.remote_pos_um
         return {
             "online": self.online,
             "rtt_ms": round(rtt, 1) if rtt is not None else None,
             "state": self.remote_state,
             "jog": self.remote_jog,
+            "homed": self.remote_homed,
+            "x_mm": pos[0] / 1000.0 if pos else None,
+            "y_mm": pos[1] / 1000.0 if pos else None,
+            "fault": self.remote_fault,
+            "firmware": list(self.firmware) if self.firmware else None,
+            "compatible": self.compatible,
             "port": self.port,
             "baudrate": self.baudrate,
             "error": self.error,
@@ -115,6 +138,8 @@ class SlaveLink:
     def jog_start(self, direction):
         if direction not in DIRECTIONS:
             raise ValueError(direction)
+        if self._refuse_incompatible(f"JOG {direction}"):
+            return
         self._jog_dir = direction
         self._jog_last_ack = time.monotonic()
         self._jog_warned = False
@@ -128,6 +153,7 @@ class SlaveLink:
         self._queue("JOGSTOP", "JOGSTOP", (), tries=5, interval=0.05)
 
     def stop(self):
+        # Toujours envoyé, même à un firmware jugé incompatible.
         self._jog_dir = None
         self._queue("STOP", "STOP", (), tries=self.stop_tries,
                     interval=self.stop_interval, priority=True)
@@ -135,13 +161,23 @@ class SlaveLink:
     def move(self, direction, micrometers):
         if direction not in DIRECTIONS:
             raise ValueError(direction)
+        name = f"MOVE {direction} {micrometers} µm"
+        if self._refuse_incompatible(name):
+            return
         self._jog_dir = None
-        self._queue(f"MOVE {direction} {micrometers} µm", "MOVE",
-                    (direction, int(micrometers)), tries=3)
+        self._queue(name, "MOVE", (direction, int(micrometers)), tries=3)
 
     def home(self):
+        if self._refuse_incompatible("HOME"):
+            return
         self._jog_dir = None
         self._queue("HOME", "HOME", (), tries=3)
+
+    def reset(self):
+        """Acquitte un défaut du slave (fin de course, arrêt d'urgence…)."""
+        if self._refuse_incompatible("RESET"):
+            return
+        self._queue("RESET", "RESET", (), tries=3)
 
     def close(self, send_stop=True):
         if send_stop and self.running:
@@ -162,6 +198,12 @@ class SlaveLink:
     # ==========================================
     # Thread de communication
     # ==========================================
+    def _refuse_incompatible(self, name):
+        if self.compatible is False:
+            self._emit("result", name, False, "firmware incompatible")
+            return True
+        return False
+
     def _queue(self, name, cmd, args, tries, interval=None, priority=False):
         if self._ser is None:
             self._emit("result", name, False, "liaison série indisponible")
@@ -172,13 +214,21 @@ class SlaveLink:
         else:
             self._outbox.append(item)
 
+    def _request_version(self):
+        # Une seule demande à la fois (connexion et EV,BOOT arrivent souvent ensemble).
+        if (any(p["cmd"] == "VER" for p in self._pending.values())
+                or any(item[1] == "VER" for item in list(self._outbox))):
+            return
+        self._queue("VER", "VER", (), tries=3)
+
     def _emit(self, *event):
         self.events.put(event)
 
     def _next_seq(self):
         for _ in range(255):
             self._seq = self._seq % 255 + 1
-            if self._seq not in self._pending and self._seq not in self._hb_sent:
+            if (self._seq not in self._pending and self._seq not in self._hb_sent
+                    and self._seq not in self._motion):
                 return self._seq
         return self._seq
 
@@ -195,7 +245,7 @@ class SlaveLink:
         seq = self._next_seq()
         frame = protocol.encode(seq, cmd, *args)
         self._pending[seq] = {
-            "name": name, "cmd": cmd, "frame": frame, "sent": now,
+            "name": name, "cmd": cmd, "args": args, "frame": frame, "sent": now,
             "tries": 1, "max_tries": tries, "interval": interval,
         }
         self._write(frame)
@@ -276,16 +326,12 @@ class SlaveLink:
             sent = self._hb_sent.pop(frame.seq, None)
             if sent is not None:
                 self.rtt_ms = (now - sent) * 1000.0
-            state = frame.args[0] if frame.args else "?"
-            jog = frame.args[1] if len(frame.args) > 1 else "-"
-            if (state, jog) != (self.remote_state, self.remote_jog):
-                self.remote_state, self.remote_jog = state, jog
-                self._emit("status", state, jog)
+            self._handle_status(frame.args)
             return
 
         if frame.seq == 0:
             if frame.cmd == "EV":
-                self._emit("event", frame.args[0] if frame.args else "?")
+                self._handle_event(frame.args[0] if frame.args else "?", frame.args[1:])
             elif frame.cmd == "NAK":
                 # Trame de la Pi illisible côté slave : le renvoi s'en charge.
                 self.stats["remote_nak"] += 1
@@ -300,9 +346,79 @@ class SlaveLink:
             if ok:
                 self._jog_last_ack = now
             else:
+                # Jog refusé (limite, défaut, mouvement en cours) : inutile
+                # de le renvoyer toutes les 100 ms.
+                if self._jog_dir == pending["args"][0]:
+                    self._jog_dir = None
                 self._emit("result", pending["name"], False, detail)
             return
+        if pending["cmd"] == "VER":
+            self._handle_version(ok, frame.args)
+            return
+        if ok and pending["cmd"] in MOTION_COMMANDS:
+            self._motion[frame.seq] = pending["name"]
         self._emit("result", pending["name"], ok, detail)
+
+    def _handle_status(self, args):
+        state = args[0] if args else "?"
+        jog = args[1] if len(args) > 1 else "-"
+        homed = fault = None
+        if len(args) >= 6:
+            homed = args[2] == "1"
+            try:
+                self.remote_pos_um = (int(args[3]), int(args[4]))
+            except ValueError:
+                self.remote_pos_um = None
+            fault = None if args[5] == "-" else args[5]
+        if (state, jog, homed, fault) != (self.remote_state, self.remote_jog,
+                                          self.remote_homed, self.remote_fault):
+            self.remote_state, self.remote_jog = state, jog
+            self.remote_homed, self.remote_fault = homed, fault
+            self._emit("status", state, jog, homed, fault)
+
+    def _handle_event(self, code, args):
+        if code in ("DONE", "ABORTED"):
+            try:
+                seq = int(args[0])
+            except (IndexError, ValueError):
+                return
+            name = self._motion.pop(seq, None)
+            if name is None:
+                # ACK perdu, mais le mouvement a bien commencé puis s'est terminé.
+                pending = self._pending.pop(seq, None)
+                if pending is None or pending["cmd"] not in MOTION_COMMANDS:
+                    return
+                name = pending["name"]
+                self._emit("result", name, True, "")
+            ok = code == "DONE"
+            self._emit("done", name, ok, "" if ok else "interrompu")
+            return
+        if code == "BOOT":
+            # Slave redémarré (peut-être reflashé) : nouvelle vérification.
+            self._motion.clear()
+            self._request_version()
+        self._emit("event", code, list(args))
+
+    def _handle_version(self, ok, args):
+        if not ok:
+            # Ancien firmware : VER inconnu (NAK,UNK).
+            self.firmware = None
+            self.compatible = False
+            self._emit("firmware", False, f"le slave ne connaît pas VER ({','.join(args)}), "
+                                          f"protocole v{protocol.PROTOCOL_VERSION} attendu")
+            return
+        try:
+            version = int(args[0])
+        except (IndexError, ValueError):
+            version = None
+        name = args[1] if len(args) > 1 else "?"
+        self.firmware = (version, name)
+        self.compatible = version == protocol.PROTOCOL_VERSION
+        if self.compatible:
+            self._emit("firmware", True, f"{name}, protocole v{version}")
+        else:
+            self._emit("firmware", False, f"{name}, protocole v{version} "
+                                          f"(v{protocol.PROTOCOL_VERSION} attendu)")
 
     def _retransmit(self, now):
         for seq, p in list(self._pending.items()):
@@ -310,6 +426,8 @@ class SlaveLink:
                 continue
             if p["tries"] >= p["max_tries"]:
                 del self._pending[seq]
+                if p["cmd"] == "VER":
+                    continue  # redemandé à la prochaine connexion
                 if p["cmd"] != "JOG":
                     self.stats["timeouts"] += 1
                     self._emit("result", p["name"], False, "pas de réponse du slave")
@@ -331,9 +449,15 @@ class SlaveLink:
         if online == self.online:
             return
         self.online = online
-        if not online:
-            # Le slave coupe lui-même le jog ; on ne le relance pas au retour
-            # de la liaison : il faudra appuyer de nouveau.
+        if online:
+            # Vérifie la version à chaque (re)connexion : le slave a pu être reflashé.
+            self._request_version()
+        else:
+            # Le slave coupe lui-même le jog et les mouvements ; on ne les
+            # relance pas au retour de la liaison : il faudra appuyer de nouveau.
             self._jog_dir = None
             self.rtt_ms = None
+            for name in self._motion.values():
+                self._emit("done", name, False, "liaison perdue")
+            self._motion.clear()
         self._emit("link", online, reason)
