@@ -70,6 +70,7 @@ INDEX_HTML = r"""
     </div>
     <img id="feed" src="/video_feed" alt="Flux caméra">
     <div id="eyes" class="muted"></div>
+    <div id="link" class="muted"></div>
     <div class="legend">
       Vert : cercle extérieur (zone de recherche) | Orange : cercle intérieur (zone centrée) | Blanc : centre<br>
       Contour vert : œil centré | Contour rouge : œil à ajuster
@@ -232,6 +233,16 @@ function resetParams() {
 function poll() {
   fetch('/api/status').then(r => r.json()).then(d => {
     document.getElementById('det-enabled').checked = d.detection;
+    const ln = document.getElementById('link');
+    if (!d.link) {
+      ln.className = 'muted'; ln.textContent = 'Liaison machine : non disponible';
+    } else if (d.link.online) {
+      ln.className = 'ok';
+      ln.textContent = 'Liaison machine : OK · ' + (d.link.state || '?') +
+                       (d.link.rtt_ms !== null ? ' · ' + d.link.rtt_ms + ' ms' : '');
+    } else {
+      ln.className = 'off'; ln.textContent = 'Liaison machine : perdue';
+    }
     const el = document.getElementById('eyes');
     if (!d.detection) {
       el.className = 'muted'; el.textContent = 'Détection désactivée';
@@ -257,7 +268,7 @@ fetch('/api/params')
 """
 
 
-def create_app(worker):
+def create_app(worker, link=None):
     app = Flask(__name__)
 
     @app.route("/")
@@ -307,6 +318,8 @@ def create_app(worker):
             "enabled": vision.enabled_map(values),
             "fps": round(worker.fps, 1),
             "error": worker.error,
+            # État de la liaison avec le microcontrôleur (None si absente).
+            "link": link.summary() if link is not None else None,
         })
 
     def generate_frames(view):
@@ -360,12 +373,12 @@ def create_app(worker):
 class WebServer:
     """Serveur Flask dans un thread, arrêtable proprement depuis la GUI."""
 
-    def __init__(self, worker, host="0.0.0.0", port=WEB_PORT):
+    def __init__(self, worker, link=None, host="0.0.0.0", port=WEB_PORT):
         self.port = port
         self.error = None
         self._server = None
         try:
-            self._server = make_server(host, port, create_app(worker), threaded=True)
+            self._server = make_server(host, port, create_app(worker, link), threaded=True)
             self._server.daemon_threads = True
         except OSError as exc:
             # Typiquement : port déjà utilisé (detection_yeux.py lancé à côté).

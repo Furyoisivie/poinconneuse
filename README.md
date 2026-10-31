@@ -7,7 +7,7 @@ des « yeux » (pastilles) par caméra.
 Raspberry Pi 4 (écran tactile 800×480, caméra CSI OV5647)
    │  gui_cnc.py : interface CNC + détection des yeux + interface web (port 8000)
    │
-   │  UART 9600 bauds — GPIO14 (TX) → RX, GPIO15 (RX) ← TX, masse commune
+   │  UART 115 200 bauds, trames avec CRC — GPIO14 (TX) → RX, GPIO15 (RX) ← TX, masse commune
    ▼
 Microcontrôleur « slave »
    prototype : LOLIN (WEMOS) D1 mini / ESP8266
@@ -28,17 +28,56 @@ Microcontrôleur « slave »
 | `pcb/` | Projet KiCad de la carte de commande (STM32, TMC2209, E/S, alimentation) et nomenclatures |
 | `deploy/` | Script de déploiement vers la Pi et service systemd de l'interface |
 
-## Protocole UART (texte, une commande par ligne terminée par `\n`)
+## Liaison UART Pi ↔ slave (115 200 bauds)
+
+Une trame par ligne, avec numéro de séquence et CRC :
+
+```
+$<seq>,<CMD>[,<arg>...]*<CRC>
+        ex. $12,MOVE,X+,100*15
+```
+
+- `seq` : 1..255 pour les commandes de la Pi, repris dans la réponse ; 0 pour
+  les messages spontanés du slave.
+- `CRC` : CRC-8 (polynôme 0x07, init 0x00) des octets entre `$` et `*`,
+  en hexadécimal. Implémenté dans `pi/protocol.py` et dans le firmware.
 
 | Pi → slave | Réponse | Rôle |
 |---|---|---|
-| `PING` (toutes les 500 ms) | `PONG` | Heartbeat dans les deux sens : la Pi affiche « UART déconnecté » après 1,5 s sans `PONG` ; le slave coupe le jog après 1,5 s sans aucune ligne reçue |
-| `JOG <X+\|X-\|Y+\|Y-> FLAG ON/OFF` | `SIM JOG …` | Jog continu tant que le bouton est maintenu |
-| `MOVE <dir> <mm>` | `SIM MOVE …` | Déplacement relatif (0,01 / 0,1 / 10 mm) |
-| `HOME`, `STOP` | `SIM … OK` | Prise d'origine, arrêt |
+| `HB` (toutes les 100 ms) | `ST,<IDLE\|JOG\|FAULT>,<jog>` | Heartbeat ; la Pi mesure le temps aller-retour |
+| `JOG,<X+\|X-\|Y+\|Y->` (toutes les 100 ms tant que le bouton est maintenu) | `ACK` | Jog « homme mort » |
+| `JOGSTOP` | `ACK` | Relâchement du bouton |
+| `STOP` | `ACK` | Arrêt prioritaire |
+| `MOVE,<dir>,<µm>` | `ACK` / `NAK,RANGE` | Déplacement relatif, en micromètres entiers |
+| `HOME` | `ACK` | Prise d'origine |
+| trame invalide | `NAK,<CRC\|FMT\|ARG\|UNK\|LEN>` | |
 
-Le slave envoie aussi `EVENT LINK LOST` quand la liaison est perdue, et
-`ERROR …` en cas de commande invalide.
+Messages spontanés du slave : `EV,BOOT`, `EV,LINKLOST`, `EV,JOGTIMEOUT`.
+
+**Sécurités**
+
+| Situation | Réaction |
+|---|---|
+| Plus aucune trame de la Pi pendant 400 ms | Le slave arrête tout, passe en `FAULT`, éteint sa LED |
+| Plus de réponse du slave pendant 400 ms | La Pi affiche « Liaison perdue » et oublie le jog en cours |
+| Plus de `JOG` pendant 300 ms (Pi figée, `JOGSTOP` perdu) | Le slave arrête l'axe |
+| Commande sans `ACK` après 80 ms | Renvoyée à l'identique ; le slave ne la rejoue pas (anti-doublon sur le `seq`) |
+| `STOP` | Passe devant les autres commandes, renvoyé toutes les 40 ms (≈ 0,5 s), puis alarme « STOP NON CONFIRMÉ » |
+
+Ces sécurités logicielles ne remplacent pas un arrêt d'urgence matériel qui
+coupe directement l'alimentation des moteurs.
+
+Côté Pi, la liaison tourne dans son propre thread (`pi/slave_link.py`) : un
+écran ou une caméra lents ne retardent ni le heartbeat ni un STOP.
+
+Tests sans matériel (slave simulé, pertes de trames injectées), depuis `pi/` :
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+Les scripts `pi/outils/test_uart_*.py` utilisent l'ancien protocole (texte
+brut à 9600 bauds) et ne fonctionnent plus avec ce firmware.
 
 ## Déploiement sur la Raspberry Pi
 
