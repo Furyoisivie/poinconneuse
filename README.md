@@ -20,7 +20,7 @@ Microcontrôleur « slave »
 > les fins de course et l'arrêt d'urgence. Le protocole, l'état machine et le
 > côté Raspberry Pi sont validés sur la machine, mais la version finale demande
 > encore du travail sur le code Arduino / microcontrôleur :
-> - portage sur STM32 et découpage du firmware en modules (`.h` / `.cpp`) ;
+> - portage sur STM32 (`motion_*.cpp` et `io_*.cpp` à écrire pour le matériel réel) ;
 > - pilotage réel des TMC2209 (STEP/DIR, rampes d'accélération) ;
 > - lecture des vrais fins de course et d'un arrêt d'urgence câblé, watchdog ;
 > - réglage de la course utile (`AXIS_MAX_UM`) et des vitesses ;
@@ -36,7 +36,7 @@ Microcontrôleur « slave »
 | `pi/web_app.py` | Page web de réglage de la détection (flux vidéo + curseurs), ouverte par le bouton QR |
 | `pi/params.json` | Réglages de détection de référence (la machine garde les siens, voir Déploiement) |
 | `pi/outils/` | Outils autonomes : calibration du champ de vision et fisheye, tests UART, ancienne page `detection_yeux.py` |
-| `firmware/lolin_slave/` | Firmware de prototypage ESP8266 (réception des commandes, heartbeat) |
+| `firmware/lolin_slave/` | Firmware de prototypage ESP8266, découpé en modules (protocole, liaison, état machine, mouvements, entrées) |
 | `pcb/` | Projet KiCad de la carte de commande (STM32, TMC2209, E/S, alimentation) et nomenclatures |
 | `deploy/` | Script de déploiement vers la Pi et service systemd de l'interface |
 
@@ -100,9 +100,9 @@ Messages spontanés du slave : `EV,BOOT,<version>`, `EV,LINKLOST`,
   régler dans le firmware) ; sans origine, seuls les fins de course protègent.
 - Sur l'écran, le bouton **HOME** acquitte un défaut puis refait l'origine.
 - Sur le prototype LOLIN, les axes, fins de course et l'arrêt d'urgence sont
-  **simulés** dans la « couche mouvement » du firmware (`motionBegin`,
-  `motionHalt`, `motionUpdate`, `hwLimitMin/Max`, `hwEstop`) : c'est la seule
-  partie à réécrire pour le STM32 (STEP/DIR des TMC2209, entrées capteurs).
+  **simulés** (`motion_sim.cpp`, `io_sim.cpp`) : c'est la seule partie à
+  réécrire pour le STM32 (STEP/DIR des TMC2209, entrées capteurs), voir
+  « Firmware » plus bas.
 
 **Sécurités**
 
@@ -160,6 +160,25 @@ arduino-cli compile --fqbn esp8266:esp8266:d1_mini firmware/lolin_slave/Programm
 Les broches TX/RX du D1 mini sont partagées avec son port USB : débrancher la
 Pi pour flasher, et l'USB d'un PC pour tester avec la Pi. La LED intégrée est
 allumée quand la liaison avec la Pi est active.
+
+Le firmware est découpé en modules ; chaque module garde ses variables dans
+son `.cpp` (`static`) et n'expose que des fonctions dans son `.h` :
+
+| Fichier | Rôle |
+|---|---|
+| `Programme_slave.ino` | `setup()` et `loop()` uniquement |
+| `config.h` | Réglages partagés : version, vitesses, course, délais, broches, `SLAVE_SIMULATION` |
+| `protocol.h/.cpp` | Trames `$seq,CMD,...*CRC`, CRC-8, envoi des réponses et évènements |
+| `link.h/.cpp` | Lecture UART, heartbeat, anti-doublon, perte de liaison, LED |
+| `machine.h/.cpp` | État machine et commandes (description complète du protocole) |
+| `motion.h` + `motion_sim.cpp` | Mouvements des axes ; version simulée |
+| `io.h` + `io_sim.cpp` | Fins de course et arrêt d'urgence ; version simulée |
+
+Dépendances : `link` → `machine` → `motion` / `io` ; tous utilisent `protocol`
+et `config`. Pour la carte STM32 : passer `SLAVE_SIMULATION` à 0 et écrire
+`motion_tmc2209.cpp` et `io_stm32.cpp` en respectant `motion.h` et `io.h` ;
+protocole, liaison et état machine restent inchangés. Les futurs modules
+(acquisition capteurs, etc.) suivent le même principe.
 
 ## Détection des yeux
 
