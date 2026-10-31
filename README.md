@@ -14,6 +14,18 @@ Microcontrôleur « slave »
    cible     : STM32 + drivers TMC2209 (carte du dossier pcb/)
 ```
 
+> [!WARNING]
+> **Version prototype — pas encore déployable en production.**
+> Le firmware actuel tourne sur une LOLIN D1 mini et **simule** les moteurs,
+> les fins de course et l'arrêt d'urgence. Le protocole, l'état machine et le
+> côté Raspberry Pi sont validés sur la machine, mais la version finale demande
+> encore du travail sur le code Arduino / microcontrôleur :
+> - portage sur STM32 et découpage du firmware en modules (`.h` / `.cpp`) ;
+> - pilotage réel des TMC2209 (STEP/DIR, rampes d'accélération) ;
+> - lecture des vrais fins de course et d'un arrêt d'urgence câblé, watchdog ;
+> - réglage de la course utile (`AXIS_MAX_UM`) et des vitesses ;
+> - acquisition des données capteurs.
+
 ## Organisation
 
 | Dossier | Contenu |
