@@ -237,9 +237,16 @@ function poll() {
     if (!d.link) {
       ln.className = 'muted'; ln.textContent = 'Liaison machine : non disponible';
     } else if (d.link.online) {
-      ln.className = 'ok';
-      ln.textContent = 'Liaison machine : OK · ' + (d.link.state || '?') +
-                       (d.link.rtt_ms !== null ? ' · ' + d.link.rtt_ms + ' ms' : '');
+      const L = d.link;
+      const bad = L.compatible === false || L.state === 'FAULT';
+      ln.className = bad ? 'off' : 'ok';
+      let t = 'Liaison machine : OK · ' + (L.state || '?');
+      if (L.compatible === false) t += ' · firmware incompatible';
+      if (L.fault) t += ' (' + L.fault + ')';
+      if (L.homed === false) t += ' · sans origine';
+      else if (L.x_mm !== null) t += ' · X ' + L.x_mm.toFixed(3) + ' Y ' + L.y_mm.toFixed(3) + ' mm';
+      if (L.rtt_ms !== null) t += ' · ' + L.rtt_ms + ' ms';
+      ln.textContent = t;
     } else {
       ln.className = 'off'; ln.textContent = 'Liaison machine : perdue';
     }
