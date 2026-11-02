@@ -65,6 +65,7 @@ jobs:
           exit "${PIPESTATUS[0]}"
 
       - name: Aucun avertissement dans le code du slave
+        shell: bash
         run: |
           if grep -E "Programme_slave/.*(warning|error):" build.log; then
             echo "::error::Avertissements de compilation dans le firmware du slave"
