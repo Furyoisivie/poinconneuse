@@ -146,7 +146,7 @@ brut à 9600 bauds) et ne fonctionnent plus avec ce firmware.
 
 ## Déploiement sur la Raspberry Pi
 
-Depuis Git Bash, à la racine du dépôt (connexion SSH par clé vers `eye@192.168.1.21`) :
+Depuis Git Bash, à la racine du dépôt (connexion SSH par clé vers `eye@192.168.1.147`) :
 
 ```bash
 ./deploy/deploy.sh             # envoie, vérifie (MD5 + compilation) et installe
@@ -156,7 +156,7 @@ Depuis Git Bash, à la racine du dépôt (connexion SSH par clé vers `eye@192.1
 - L'ancienne version de chaque fichier modifié est gardée dans `~/camera_project/archives/`.
 - `params.json` n'est jamais écrasé : ce sont les réglages faits sur la machine.
   Pour récupérer ceux de la machine dans le dépôt :
-  `ssh eye@192.168.1.21 cat camera_project/params.json > pi/params.json`
+  `ssh eye@192.168.1.147 cat camera_project/params.json > pi/params.json`
 - L'interface est lancée au démarrage par `deploy/cnc_kiosk.service`
   (`/etc/systemd/system/cnc_kiosk.service` sur la Pi).
 
