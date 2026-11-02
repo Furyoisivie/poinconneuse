@@ -44,6 +44,7 @@ Microcontrôleur « slave »
 |---|---|
 | `pi/` | Code de la Raspberry Pi, déployé dans `~/camera_project` |
 | `pi/gui_cnc.py` | Interface tactile : jog, pas à pas, HOME/STOP, caméra, historique, Wi-Fi, veille, redémarrage, arrêt |
+| `pi/calibration.py` | Calibration automatique caméra → œil → poinçon (calcul seul, testé sans matériel) |
 | `pi/grille.py` | Grille des yeux (15 × 12) : position de chaque œil et MOVE pour l'amener sous la caméra |
 | `pi/vision.py` | Capture caméra en tâche de fond et détection des yeux (mode couleur ou mode sombre) |
 | `pi/web_app.py` | Page web de réglage de la détection (flux vidéo + curseurs), ouverte par le bouton QR |
@@ -238,14 +239,53 @@ approximative, sous la caméra. Orange = déplacement en cours, bleu = dernier
 - Positions reprises du code d'origine (`pi/grille.py`) : premier œil à
   X 1,28 / Y −8,75 mm, pas de 8,9565 mm en X et 7,133 mm en Y, rotation de
   0,00206 rad. Sans les corrections de calibration ni la cartographie œil par œil.
-- `CAMERA_OFFSET_MM` (0, 0 par défaut) : décalage poinçon → caméra, **à mesurer**
-  sur la machine.
+- Les positions d'origine sont celles du poinçon 2,5 mm ; la grille vise la
+  caméra : `CAMERA_OFFSET_MM` = (+48, +12) mm, déduit des décalages poinçons
+  (ci-dessous). Avec la course estimée (`AXIS_MAX_UM` 150 × 80 mm), les
+  colonnes 13 à 15 et la ligne 12 sont refusées (`LIMIT`) : course à mesurer.
 - Prise d'origine obligatoire ; Y descend jusqu'à −9,5 mm (`AXIS_MIN_UM` du firmware).
 
 Mode **Décalage œil** (à côté de Jog continu et Pas à pas) : chaque flèche
 passe à l'œil voisin (X± = colonne voisine, Y± = ligne voisine). Si la machine
 est sur un œil (à moins d'un demi-pas), la position exacte du voisin est visée,
 sans dérive d'arrondi ; sinon, déplacement d'un pas de grille (8,9565 / 7,133 mm).
+
+## Calibration automatique caméra → œil → poinçon
+
+Dans le mode **Décalage œil** : sélecteur **Poinçon 2,5 mm / Poinçon 2 mm**
+(toujours visible) et bouton **Calibration Auto**.
+
+Décalages (repère machine, `pi/grille.py`) : œil centré sous la caméra, le
+poinçon 2,5 mm est à **X −48 / Y −12 mm**, le poinçon 2 mm à **X −28 / Y −12 mm**
+(poinçon 2,5 mm + 20 mm en X, comme le code d'origine).
+
+Le bouton n'est actif que si : liaison OK, origine faite, slave au repos,
+détection activée, **un seul œil**, **entièrement dans le cercle vert**, centre
+identifié. Sinon la raison s'affiche sous les boutons de mode.
+
+Déroulement (`pi/calibration.py`, piloté sans bloquer l'écran) :
+
+1. **Repère image mesuré, pas supposé** : X+ 0,3 mm deux fois puis Y+ 0,3 mm deux
+   fois (le premier rattrape le jeu, le second est mesuré). On obtient la
+   matrice px ↔ µm, sens et orientation de la caméra compris ; elle est refusée
+   si l'échelle s'écarte de plus de ×2 de `px_per_mm` ou si les axes sont presque
+   parallèles.
+2. **Centrage itératif** jusqu'à |Δx| ≤ 1 px et |Δy| ≤ 1 px (1 px ≈ 18,5 µm) :
+   mesure sur une image prise après l'arrêt des axes, correction −J⁻¹·erreur.
+   Tous les déplacements finissent en venant du sens + (X : rattrapage du
+   firmware, Y : dépassement de 0,3 mm puis retour). Arrêt avec message si :
+   15 itérations, 4 itérations sans progrès, correction > 6 mm du départ.
+3. **Compensation** du décalage du poinçon choisi, puis message de réussite :
+   poinçon, erreur finale en px, déplacements du centrage et du décalage
+   (détail dans l'historique).
+
+Arrêt immédiat de la calibration sur STOP, HOME, perte de l'œil, refus ou
+interruption d'un MOVE (fin de course, limite logicielle), perte de liaison,
+changement de mode, ou au-delà de 120 s (STOP envoyé).
+
+**Premier essai** : sans poinçonner, avec une pastille, vérifier que le
+poinçon arrive bien sur l'œil ; sinon corriger `PUNCH25_FROM_CAMERA_MM` /
+`PUNCH20_FROM_PUNCH25_MM` dans `pi/grille.py`.
 
 ## Détection des yeux
 

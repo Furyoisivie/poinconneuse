@@ -38,16 +38,28 @@ class TestGrille(unittest.TestCase):
                 grille.position_oeil_mm(col, lig)
 
     def test_grille_dans_la_course(self):
+        # Positions du poinçon 2,5 mm (grille d'origine, sans décalage caméra).
+        cam_x, cam_y = grille.CAMERA_OFFSET_MM
         for col in range(grille.NB_COLONNES):
             for lig in range(grille.NB_LIGNES):
                 x, y = grille.position_oeil_mm(col, lig)
+                x, y = x - cam_x, y - cam_y
                 self.assertTrue(COURSE_X_MM[0] <= x <= COURSE_X_MM[1], (col, lig, x))
                 self.assertTrue(COURSE_Y_MM[0] <= y <= COURSE_Y_MM[1], (col, lig, y))
 
+    def test_grille_camera_au_dessus_du_minimum(self):
+        # Sous la caméra, la grille reste au-dessus des fins de course mini ; le
+        # haut de course (AXIS_MAX_UM du firmware, estimé) reste à mesurer.
+        for col in range(grille.NB_COLONNES):
+            for lig in range(grille.NB_LIGNES):
+                x, y = grille.position_oeil_mm(col, lig)
+                self.assertGreaterEqual(x, COURSE_X_MM[0])
+                self.assertGreaterEqual(y, COURSE_Y_MM[0])
+
     def test_deplacements_x_puis_y(self):
         # Fin de prise d'origine : X 5 mm, Y 0.
-        self.assertEqual(grille.deplacements((5000, 0), (1.28, -8.75)),
-                         [("X-", 3720), ("Y-", 8750)])
+        self.assertEqual(grille.deplacements((5000, 0), (49.28, 3.25)),
+                         [("X+", 44280), ("Y+", 3250)])
         self.assertEqual(grille.deplacements((1280, -8750), (10.237, -1.617)),
                          [("X+", 8957), ("Y+", 7133)])
 
@@ -56,8 +68,8 @@ class TestGrille(unittest.TestCase):
         self.assertEqual(grille.oeil_le_plus_proche((int(x * 1000), int(y * 1000))), (6, 4))
         # Décalé de presque un demi-pas : toujours le même œil.
         self.assertEqual(grille.oeil_le_plus_proche((int(x * 1000) + 4000, int(y * 1000) - 3000)), (6, 4))
-        # Fin de prise d'origine (X 5, Y 0) : entre deux yeux en Y, rattaché au plus proche.
-        self.assertIsNotNone(grille.oeil_le_plus_proche((5000, 0)))
+        # Fin de prise d'origine (X 5, Y 0) : la grille sous la caméra commence à X 49.
+        self.assertIsNone(grille.oeil_le_plus_proche((5000, 0)))
         self.assertIsNone(grille.oeil_le_plus_proche((-20000, 0)))
         self.assertIsNone(grille.oeil_le_plus_proche((5000, 120000)))
 

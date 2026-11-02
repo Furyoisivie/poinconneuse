@@ -24,9 +24,23 @@ PAS_Y_MM = 7.133
 # Rotation de la grille autour du premier œil, sens horaire, en radians.
 ANGLE_RAD = 0.0020595
 
-# Décalage entre le point visé par la grille d'origine (poinçon) et le centre
-# de la caméra, en mm. A MESURER sur la machine : (0, 0) vise le poinçon.
-CAMERA_OFFSET_MM = (0.0, 0.0)
+# --- Décalages caméra / poinçons (repère machine, en mm) ---
+# Œil centré sous la caméra : position machine à atteindre pour l'amener sous
+# chaque poinçon = position actuelle + décalage. Convention vérifiée avec
+# l'utilisateur : coordonnées qui DIMINUENT pour passer de la caméra au
+# poinçon 2,5 mm ; poinçon 2 mm = poinçon 2,5 mm + 20 mm en X (code d'origine).
+PUNCH25_FROM_CAMERA_MM = (-48.0, -12.0)
+PUNCH20_FROM_PUNCH25_MM = (20.0, 0.0)
+PUNCH_OFFSETS_MM = {
+    "2.5": PUNCH25_FROM_CAMERA_MM,
+    "2.0": (PUNCH25_FROM_CAMERA_MM[0] + PUNCH20_FROM_PUNCH25_MM[0],
+            PUNCH25_FROM_CAMERA_MM[1] + PUNCH20_FROM_PUNCH25_MM[1]),
+}
+PUNCH_LABELS = {"2.5": "Poinçon 2,5 mm", "2.0": "Poinçon 2 mm"}
+
+# Les positions de la grille d'origine sont celles du poinçon 2,5 mm : pour
+# amener l'œil sous la caméra, on retranche le décalage caméra -> poinçon.
+CAMERA_OFFSET_MM = (-PUNCH25_FROM_CAMERA_MM[0], -PUNCH25_FROM_CAMERA_MM[1])
 
 # En dessous, l'axe est considéré déjà en place (1 pas moteur = 1,25 µm).
 TOLERANCE_UM = 2
