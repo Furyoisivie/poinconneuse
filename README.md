@@ -194,7 +194,9 @@ utilisée.
 | Prise d'origine | rapide 2,5 mm/s → recul 3 mm → lente → dégagement jusqu'au relâchement ; X : origine au capteur, puis 5 mm ; Y : capteur à −10 mm, puis 0 |
 | Rattrapage de jeu | 1 mm en X, sur les `MOVE` vers le moins |
 
-Les arrêts (`STOP`, `JOGSTOP`, fin de course) sont immédiats : les vitesses
+Les pas sont générés par l'interruption du Timer1 (prédiviseur 8, 0,5 µs) :
+leur cadence ne dépend pas de la boucle principale (trames UART). Les arrêts
+(`STOP`, `JOGSTOP`, fin de course) sont immédiats : les vitesses
 sont assez basses pour ne pas perdre de pas. La grille, la cartographie, la
 calibration par ESP32-CAM et l'écran LCD du code d'origine ne sont pas repris
 dans le slave : ces fonctions reviennent à la Raspberry Pi.
@@ -227,7 +229,8 @@ bash firmware/tests/run_tests.sh
 ## Grille des yeux
 
 Le bouton **Grille** de la barre du haut ouvre une grille plein écran de
-15 colonnes × 12 lignes (180 yeux). Un appui sur un œil envoie `MOVE` en X puis
+15 colonnes × 12 lignes (180 yeux, dessinés à leurs positions réelles étirées
+à l'écran). Un appui sur un œil envoie `MOVE` en X puis
 en Y (le second après `EV,DONE` du premier) pour amener l'œil, de façon
 approximative, sous la caméra. Orange = déplacement en cours, bleu = dernier
 œil atteint ; STOP annule la suite.

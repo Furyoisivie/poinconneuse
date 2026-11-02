@@ -1,6 +1,8 @@
 // Couche mouvement reelle : STEP/DIR des drivers du CNC Shield V3.
-// Impulsions cadencees par micros() a chaque tour de boucle, rampe
-// trapezoidale reprise du code de reference (Poinconneuse_A, moteur.h).
+// Impulsions generees par l'interruption du Timer1 (ATmega328P) : leur
+// cadence ne depend pas de la boucle principale (trames UART, calculs), qui
+// pouvait retarder un pas puis repartir a pleine vitesse (bruit, pas perdus).
+// Rampe trapezoidale reprise du code de reference (Poinconneuse_A, moteur.h).
 #include "config.h"
 
 #if !SLAVE_SIMULATION
@@ -10,20 +12,22 @@
 #include "io.h"
 #include "motion.h"
 
-static long axisSteps[AXIS_COUNT] = {0, 0};    // position connue, en pas
+// Timer1 en mode CTC, prediviseur 8 : 1 tick = 0,5 us a 16 MHz.
+static const float TIMER_TICKS_PER_S = 2000000.0f;
 
-static int8_t motionAxis = -1;                 // -1 = aucun mouvement
-static int8_t motionDir = 0;                   // +1 / -1
-static bool motionHasTarget = false;
-static long stepsLeft = 0;                     // pas restants (avec cible)
-static bool stepHigh = false;
-static unsigned long halfPeriodUs = 0;
-static unsigned long lastEdgeUs = 0;
+// Partages avec l'interruption.
+static volatile long axisSteps[AXIS_COUNT] = {0, 0};  // position connue, en pas
+static volatile int8_t motionAxis = -1;               // -1 = aucun mouvement
+static volatile int8_t motionDir = 0;                 // +1 / -1
+static volatile bool motionHasTarget = false;
+static volatile long stepsLeft = 0;                   // pas restants (avec cible)
+static volatile bool segmentDone = false;             // cible du segment atteinte
 
-// Rampe (pas/s)
+// Rampe (pas/s), utilisee uniquement par l'interruption une fois lancee.
 static float speedNow = 0.0f;
 static float speedCruise = 0.0f;
-static long decelSteps = 0;                    // debut de la deceleration sur stepsLeft
+static long decelSteps = 0;                           // debut de la deceleration sur stepsLeft
+static uint16_t periodTicks = 0;                      // duree du pas en cours
 
 // Rattrapage de jeu : segment de retour vers la cible apres le depassement.
 static bool returnPending = false;
@@ -38,18 +42,66 @@ static long stepsToUm(long steps) {
   return steps * 1000L / STEPS_PER_MM;
 }
 
-static unsigned long halfPeriodFor(float stepsPerS) {
-  return (unsigned long)(500000.0f / stepsPerS);
+static uint16_t periodFor(float stepsPerS) {
+  float ticks = TIMER_TICKS_PER_S / stepsPerS;
+  return ticks > 65535.0f ? 65535 : (uint16_t)ticks;
+}
+
+static void timerStart(uint16_t ticks) {
+  TCCR1A = 0;
+  TCCR1B = 0;
+  TCNT1 = 0;
+  OCR1A = ticks;
+  TIFR1 = _BV(OCF1A);
+  TCCR1B = _BV(WGM12) | _BV(CS11);  // CTC, prediviseur 8
+  TIMSK1 |= _BV(OCIE1A);
+}
+
+static void timerStop() {
+  TIMSK1 &= ~_BV(OCIE1A);
+  TCCR1B = 0;
+}
+
+// Vitesse du prochain pas selon la phase (acceleration / croisiere / deceleration).
+static void updateSpeed() {
+  float dt = (float)periodTicks / TIMER_TICKS_PER_S;  // duree du pas precedent (s)
+  if (motionHasTarget && stepsLeft <= decelSteps) {
+    speedNow -= STEPPER_ACCEL * dt;
+    if (speedNow < STEPPER_START_SPEED) speedNow = STEPPER_START_SPEED;
+    if (speedNow > speedCruise) speedNow = speedCruise;
+  } else if (speedNow < speedCruise) {
+    speedNow += STEPPER_ACCEL * dt;
+    if (speedNow > speedCruise) speedNow = speedCruise;
+  }
+  periodTicks = periodFor(speedNow);
+}
+
+// Un pas par interruption : impulsion STEP (~5 us), comptage, prochaine periode.
+ISR(TIMER1_COMPA_vect) {
+  int8_t axis = motionAxis;
+  if (axis < 0) {
+    timerStop();
+    return;
+  }
+  digitalWrite(STEP_PIN[axis], HIGH);
+  delayMicroseconds(2);
+  digitalWrite(STEP_PIN[axis], LOW);
+  axisSteps[axis] += motionDir;
+  if (motionHasTarget && --stepsLeft <= 0) {
+    timerStop();
+    segmentDone = true;
+    return;
+  }
+  updateSpeed();
+  OCR1A = periodTicks;
 }
 
 static void startSegment(int axis, int dir, long speed, bool hasTarget, long target) {
-  motionAxis = (int8_t)axis;
-  motionDir = (int8_t)dir;
-  motionHasTarget = hasTarget;
-  stepsLeft = 0;
+  timerStop();
+  long left = 0;
   if (hasTarget) {
-    long delta = (umToSteps(target) - axisSteps[axis]) * dir;
-    stepsLeft = delta > 0 ? delta : 0;
+    long delta = (umToSteps(target) - axisSteps[axis]) * dir;  // timer arrete
+    left = delta > 0 ? delta : 0;
   }
 
   speedCruise = (float)speed * (float)STEPS_PER_MM / 1000.0f;
@@ -63,29 +115,22 @@ static void startSegment(int axis, int dir, long speed, bool hasTarget, long tar
     // Sans cible (jog sans origine), pas de deceleration : arret par motionHalt().
     long nd = (long)((speedCruise * speedCruise - STEPPER_START_SPEED * STEPPER_START_SPEED) /
                      (2.0f * STEPPER_ACCEL));
-    if (hasTarget && nd > stepsLeft / 2) nd = stepsLeft / 2;  // trajet court : profil triangulaire
+    if (hasTarget && nd > left / 2) nd = left / 2;  // trajet court : profil triangulaire
     decelSteps = hasTarget ? nd : 0;
   }
-  halfPeriodUs = halfPeriodFor(speedNow);
+  periodTicks = periodFor(speedNow);
 
   digitalWrite(DIR_PIN[axis], dir > 0 ? HIGH : LOW);
-  digitalWrite(STEP_PIN[axis], LOW);
-  stepHigh = false;
-  lastEdgeUs = micros();
-}
-
-// Vitesse du prochain pas selon la phase (acceleration / croisiere / deceleration).
-static void updateSpeed() {
-  float dt = 2.0f * (float)halfPeriodUs * 1e-6f;  // duree du pas precedent (s)
-  if (motionHasTarget && stepsLeft <= decelSteps) {
-    speedNow -= STEPPER_ACCEL * dt;
-    if (speedNow < STEPPER_START_SPEED) speedNow = STEPPER_START_SPEED;
-    if (speedNow > speedCruise) speedNow = speedCruise;
-  } else if (speedNow < speedCruise) {
-    speedNow += STEPPER_ACCEL * dt;
-    if (speedNow > speedCruise) speedNow = speedCruise;
+  motionDir = (int8_t)dir;
+  motionHasTarget = hasTarget;
+  stepsLeft = left;
+  segmentDone = hasTarget && left == 0;
+  motionAxis = (int8_t)axis;
+  if (!segmentDone) {
+    // Premier pas apres une periode complete : laisse au driver le temps
+    // de prendre en compte DIR.
+    timerStart(periodTicks);
   }
-  halfPeriodUs = halfPeriodFor(speedNow);
 }
 
 void motionInit() {
@@ -96,6 +141,7 @@ void motionInit() {
     pinMode(DIR_PIN[axis], OUTPUT);
     digitalWrite(STEP_PIN[axis], LOW);
   }
+  timerStop();
 }
 
 void motionBegin(int axis, int dir, long speed, bool hasTarget, long target,
@@ -115,12 +161,10 @@ void motionBegin(int axis, int dir, long speed, bool hasTarget, long target,
 }
 
 void motionHalt() {
-  if (motionAxis >= 0) {
-    digitalWrite(STEP_PIN[motionAxis], LOW);
-  }
+  timerStop();
   motionAxis = -1;
   motionDir = 0;
-  stepHigh = false;
+  segmentDone = false;
   returnPending = false;
 }
 
@@ -134,11 +178,16 @@ bool motionActive() {
 }
 
 long motionPosition(int axis) {
-  return stepsToUm(axisSteps[axis]);
+  noInterrupts();
+  long steps = axisSteps[axis];
+  interrupts();
+  return stepsToUm(steps);
 }
 
 void motionSetPosition(int axis, long um) {
+  noInterrupts();
   axisSteps[axis] = umToSteps(um);
+  interrupts();
 }
 
 MotionEvent motionUpdate() {
@@ -153,37 +202,16 @@ MotionEvent motionUpdate() {
     return MOTION_LIMIT;
   }
 
-  unsigned long now = micros();
-  if (now - lastEdgeUs < halfPeriodUs) {
+  if (!segmentDone) {
     return MOTION_NONE;
   }
-  lastEdgeUs = now;
-
-  if (stepHigh) {
-    digitalWrite(STEP_PIN[axis], LOW);
-    stepHigh = false;
+  if (returnPending) {
+    returnPending = false;
+    startSegment(axis, 1, returnSpeed, true, returnTargetUm);
     return MOTION_NONE;
   }
-
-  if (motionHasTarget && stepsLeft <= 0) {
-    if (returnPending) {
-      returnPending = false;
-      startSegment(axis, 1, returnSpeed, true, returnTargetUm);
-      return MOTION_NONE;
-    }
-    motionHalt();
-    return MOTION_REACHED;
-  }
-
-  updateSpeed();
-  // Le driver avance sur le front montant : la position est comptee ici.
-  digitalWrite(STEP_PIN[axis], HIGH);
-  stepHigh = true;
-  axisSteps[axis] += motionDir;
-  if (motionHasTarget) {
-    stepsLeft--;
-  }
-  return MOTION_NONE;
+  motionHalt();
+  return MOTION_REACHED;
 }
 
 #endif  // !SLAVE_SIMULATION

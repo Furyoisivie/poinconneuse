@@ -12,6 +12,26 @@
 
 unsigned long fakeUs = 0;
 FakeSerial Serial;
+volatile uint8_t TCCR1A, TCCR1B, TIMSK1, TIFR1;
+volatile uint16_t TCNT1, OCR1A;
+
+// Avance l'horloge de `us` microsecondes ; Timer1 (CTC, 0,5 us par tick)
+// declenche l'interruption a l'instant exact de chaque comparaison.
+static void advance(unsigned long us) {
+  unsigned long target = fakeUs + us;
+#if !SLAVE_SIMULATION
+  auto timerOn = [] { return (TIMSK1 & _BV(OCIE1A)) && TCCR1B; };
+  while (timerOn()) {
+    unsigned long toMatch = (OCR1A - TCNT1 + 1) / 2;
+    if (fakeUs + toMatch > target) break;
+    fakeUs += toMatch;
+    TCNT1 = 0;
+    TIMER1_COMPA_vect();
+  }
+  if (timerOn()) TCNT1 += (target - fakeUs) * 2;
+#endif
+  fakeUs = target;
+}
 
 #if !SLAVE_SIMULATION
 // Mecanique : position physique en pas, capteur mini actionne a <= 0 pas,
@@ -22,7 +42,7 @@ bool sensorBroken = false;
 int dirLevel[AXIS_COUNT];
 bool enabled = false;
 long minPhys[AXIS_COUNT];
-unsigned long lastRise = 0, minInterval = 0xFFFFFFFF, firstInterval = 0;
+unsigned long lastRise = 0, minInterval = 0xFFFFFFFF, maxInterval = 0, firstInterval = 0;
 long risesInMove = 0;
 void pinMode(uint8_t, uint8_t) {}
 void digitalWrite(uint8_t pin, uint8_t v) {
@@ -36,6 +56,7 @@ void digitalWrite(uint8_t pin, uint8_t v) {
         unsigned long dt = fakeUs - lastRise;
         if (risesInMove == 1) firstInterval = dt;
         if (dt < minInterval) minInterval = dt;
+        if (dt > maxInterval) maxInterval = dt;
       }
       lastRise = fakeUs;
       risesInMove++;
@@ -71,7 +92,7 @@ static std::string cmd(uint8_t seq, const char* text) {
 static bool runUntil(const char* needle, double maxSeconds) {
   unsigned long end = fakeUs + (unsigned long)(maxSeconds * 1e6);
   while (fakeUs < end) {
-    fakeUs += 10;
+    advance(10);
     ioUpdate();
     machineUpdate();
     if (Serial.out.find(needle) != std::string::npos) return true;
@@ -120,6 +141,26 @@ int main() {
   printf("  1er intervalle %lu us, mini %lu us\n", firstInterval, minInterval);
   CHECK(firstInterval >= 1200);   // ~1250 us = 800 pas/s
   CHECK(minInterval >= 490);      // ~500 us = 2000 pas/s maxi
+  CHECK(motionPosition(0) == 24000);
+
+  printf("Boucle bloquee 1,5 ms toutes les 100 ms (trames UART) : pas reguliers\n");
+  risesInMove = 0; minInterval = 0xFFFFFFFF; maxInterval = 0;
+  CHECK(cmd(16, "MOVE,X+,20000") == "ACK");
+  bool done16 = false;
+  for (unsigned long t = 0; t < 20000000UL && !done16; t += 10) {
+    advance(t % 100000 == 0 ? 1500 : 10);  // boucle principale figee
+    ioUpdate();
+    machineUpdate();
+    done16 = Serial.out.find("EV,DONE,16") != std::string::npos;
+  }
+  CHECK(done16);
+  Serial.out.clear();
+  printf("  intervalle mini %lu us, maxi %lu us\n", minInterval, maxInterval);
+  CHECK(minInterval >= 490);
+  CHECK(maxInterval <= 1260);     // jamais plus lent que le demarrage (1250 us)
+  CHECK(cmd(17, "MOVE,X-,20000") == "ACK");
+  CHECK(runUntil("EV,DONE,17", 20));
+  Serial.out.clear();
   CHECK(motionPosition(0) == 24000);
 
   printf("Limites\n");

@@ -276,7 +276,10 @@ class CNCInterface(ctk.CTk):
         self._power_dialog = None
         # Grille des yeux : fenêtre plein écran et MOVE restants vers l'œil visé.
         self._grid_win = None
-        self._grid_buttons = {}
+        self._grid_canvas = None
+        self._grid_buttons = {}       # (colonne, ligne) -> (cercle, centre) du canevas
+        self._grid_centers_px = {}
+        self._grid_pitch_px = (0, 0)
         self._grid_status = None
         self._grid_moves = []
         self._grid_expected = None    # nom du MOVE de la grille en cours
@@ -1185,31 +1188,77 @@ class CNCInterface(ctk.CTk):
         )
         self._grid_status.pack(side="left", padx=8)
 
-        # Boutons tkinter simples : 180 CTkButton seraient lents à créer sur la Pi.
-        body = tk.Frame(win, bg=BG)
-        body.pack(fill="both", expand=True, padx=4, pady=4)
-        header_opts = {"bg": BG, "fg": MUTED, "font": (FONT, 9, "bold")}
-        for col in range(grille.NB_COLONNES):
-            body.grid_columnconfigure(col + 1, weight=1, uniform="col")
-            tk.Label(body, text=str(col + 1), **header_opts).grid(row=0, column=col + 1)
+        # Yeux dessinés sur un canevas, à leurs positions réelles étirées à
+        # l'écran ; plus léger que 180 boutons sur la Pi.
+        self._grid_canvas = tk.Canvas(win, bg=BG, highlightthickness=0, bd=0)
+        self._grid_canvas.pack(fill="both", expand=True)
+        self._grid_canvas.bind("<Configure>", lambda event: self.draw_grid_eyes())
+        self._grid_canvas.bind("<Button-1>", self.on_grid_touch)
+
+    def draw_grid_eyes(self):
+        """Dessine les 180 yeux à l'échelle du canevas, ligne 1 en haut."""
+        canvas = self._grid_canvas
+        width, height = canvas.winfo_width(), canvas.winfo_height()
+        if width < 50 or height < 50:
+            return
+        canvas.delete("all")
+        centers = {
+            (col, lig): grille.position_oeil_mm(col, lig)
+            for col in range(grille.NB_COLONNES) for lig in range(grille.NB_LIGNES)
+        }
+        xs = [x for x, _ in centers.values()]
+        ys = [y for _, y in centers.values()]
+        margin = 0.6  # en pas de grille, autour des yeux extrêmes
+        left, top = 22, 18  # place des numéros de colonne / ligne
+        span_x = max(xs) - min(xs) + 2 * margin * grille.PAS_X_MM
+        span_y = max(ys) - min(ys) + 2 * margin * grille.PAS_Y_MM
+        # Échelles X et Y séparées : la grille occupe tout l'écran.
+        scale_x = (width - left - 4) / span_x
+        scale_y = (height - top - 4) / span_y
+        x0 = left - (min(xs) - margin * grille.PAS_X_MM) * scale_x
+        y0 = top - (min(ys) - margin * grille.PAS_Y_MM) * scale_y
+        radius = 0.42 * min(grille.PAS_X_MM * scale_x, grille.PAS_Y_MM * scale_y)
+
         self._grid_buttons = {}
-        for lig in range(grille.NB_LIGNES):
-            body.grid_rowconfigure(lig + 1, weight=1, uniform="row")
-            tk.Label(body, text=str(lig + 1), width=2, **header_opts).grid(row=lig + 1, column=0)
-            for col in range(grille.NB_COLONNES):
-                btn = tk.Button(
-                    body, text="", relief="flat", bd=0, highlightthickness=0,
-                    bg=FIELD, activebackground=FIELD_HOVER,
-                    command=lambda c=col, l=lig: self.grid_go(c, l)
-                )
-                btn.grid(row=lig + 1, column=col + 1, sticky="nsew", padx=1, pady=1)
-                self._grid_buttons[(col, lig)] = btn
+        self._grid_centers_px = {}
+        for (col, lig), (x, y) in centers.items():
+            cx, cy = x0 + x * scale_x, y0 + y * scale_y
+            self._grid_centers_px[(col, lig)] = (cx, cy)
+            ring = canvas.create_oval(cx - radius, cy - radius, cx + radius, cy + radius,
+                                      fill=FIELD, outline=DIM, width=2)
+            pupil = canvas.create_oval(cx - radius * 0.38, cy - radius * 0.38,
+                                       cx + radius * 0.38, cy + radius * 0.38,
+                                       fill=DIM, outline="")
+            self._grid_buttons[(col, lig)] = (ring, pupil)
+            if lig == 0:
+                canvas.create_text(cx, top / 2 + 1, text=str(col + 1), fill=MUTED,
+                                   font=(FONT, 9, "bold"))
+            if col == 0:
+                canvas.create_text(left / 2, cy, text=str(lig + 1), fill=MUTED,
+                                   font=(FONT, 9, "bold"))
+        self._grid_pitch_px = (grille.PAS_X_MM * scale_x, grille.PAS_Y_MM * scale_y)
         self.refresh_grid_colors()
+
+    def on_grid_touch(self, event):
+        """Œil le plus proche du toucher, à moins d'un demi-pas."""
+        best, best_d = None, None
+        for key, (cx, cy) in self._grid_centers_px.items():
+            d = (event.x - cx) ** 2 + (event.y - cy) ** 2
+            if best_d is None or d < best_d:
+                best, best_d = key, d
+        if best is None:
+            return
+        cx, cy = self._grid_centers_px[best]
+        px, py = self._grid_pitch_px
+        if abs(event.x - cx) <= px / 2 and abs(event.y - cy) <= py / 2:
+            self.grid_go(*best)
 
     def close_grid_window(self):
         win = self._grid_win
         self._grid_win = None
         self._grid_buttons = {}
+        self._grid_centers_px = {}
+        self._grid_canvas = None
         self._grid_status = None
         if win is not None and win.winfo_exists():
             win.destroy()
@@ -1219,14 +1268,16 @@ class CNCInterface(ctk.CTk):
             self._grid_status.configure(text=text, text_color=color)
 
     def refresh_grid_colors(self):
-        for key, btn in self._grid_buttons.items():
+        canvas = self._grid_canvas
+        for key, (ring, pupil) in self._grid_buttons.items():
             if key == self._grid_target and self._grid_expected is not None:
-                color = ORANGE
+                fill, outline, center = ORANGE, ORANGE_HOVER, "#FFFFFF"
             elif key == self._grid_current:
-                color = ACCENT
+                fill, outline, center = ACCENT, ACCENT_HOVER, "#FFFFFF"
             else:
-                color = FIELD
-            btn.configure(bg=color)
+                fill, outline, center = FIELD, DIM, DIM
+            canvas.itemconfigure(ring, fill=fill, outline=outline)
+            canvas.itemconfigure(pupil, fill=center)
 
     def grid_go(self, colonne, ligne):
         name = f"œil C{colonne + 1} L{ligne + 1}"
