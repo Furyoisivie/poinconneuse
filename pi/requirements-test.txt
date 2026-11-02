@@ -1,0 +1,7 @@
+# Dépendances des tests (python -m unittest discover -s tests), hors Raspberry Pi.
+# Versions alignées sur les paquets Debian de la Pi (Python 3.13).
+# Picamera2 et customtkinter ne sont pas nécessaires aux tests.
+numpy==2.2.4
+opencv-python-headless==4.10.0.84
+Flask==3.1.1
+pyserial==3.5

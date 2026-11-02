@@ -1,0 +1,73 @@
+# Vérifications automatiques à chaque push et pull request :
+#  - tests Python de la Raspberry Pi (liaison, état machine, page web) ;
+#  - compilation du firmware du slave pour la LOLIN D1 mini, sans avertissement.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  tests-pi:
+    name: Tests Pi (Python 3.13)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: pi
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pi/requirements-test.txt
+
+      - name: Dépendances
+        run: pip install -r requirements-test.txt
+
+      - name: Vérification de syntaxe
+        run: python -m compileall -q .
+
+      - name: Tests
+        run: python -m unittest discover -s tests -v
+
+  firmware-lolin:
+    name: Firmware LOLIN D1 mini
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SKETCH: firmware/lolin_slave/Programme_slave
+      FQBN: esp8266:esp8266:d1_mini
+      ESP8266_URL: https://arduino.esp8266.com/stable/package_esp8266com_index.json
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: arduino/setup-arduino-cli@v2
+
+      - name: Cache du cœur ESP8266
+        uses: actions/cache@v4
+        with:
+          path: ~/.arduino15
+          key: arduino15-esp8266-3.1.2
+
+      - name: Cœur ESP8266 3.1.2 (même version que sur le PC)
+        run: |
+          arduino-cli core update-index --additional-urls "$ESP8266_URL"
+          arduino-cli core install esp8266:esp8266@3.1.2 --additional-urls "$ESP8266_URL"
+
+      - name: Compilation
+        run: |
+          arduino-cli compile --fqbn "$FQBN" --warnings all "$SKETCH" 2>&1 | tee build.log
+          exit "${PIPESTATUS[0]}"
+
+      - name: Aucun avertissement dans le code du slave
+        shell: bash
+        run: |
+          if grep -E "Programme_slave/.*(warning|error):" build.log; then
+            echo "::error::Avertissements de compilation dans le firmware du slave"
+            exit 1
+          fi
