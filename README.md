@@ -1,5 +1,16 @@
 # Poinçonneuse CNC
 
+
+![Python](https://img.shields.io/badge/Python-3.x-blue?logo=python&logoColor=white)
+![C++](https://img.shields.io/badge/C%2B%2B-Arduino-blue?logo=cplusplus&logoColor=white)
+![Platform](https://img.shields.io/badge/Platform-Raspberry%20Pi-C51A4A?logo=raspberrypi&logoColor=white)
+![Protocol](https://img.shields.io/badge/UART-115200%20bauds-6A5ACD)
+![Status](https://img.shields.io/badge/Status-Prototype-orange)
+
+[![CI](https://github.com/Furyoisivie/poinconneuse/actions/workflows/ci.yml/badge.svg)](https://github.com/Furyoisivie/poinconneuse/actions/workflows/ci.yml)
+
+
+
 Poinçonneuse à deux axes (X/Y) pilotée depuis un écran tactile, avec centrage
 des « yeux » (pastilles) par caméra.
 
@@ -190,3 +201,9 @@ protocole, liaison et état machine restent inchangés. Les futurs modules
   à recalibrer si la caméra ou sa hauteur changent).
 - Les réglages sont identiques sur l'écran (engrenage de la carte Caméra) et
   sur la page web, et partagés en direct.
+## Architecture du système
+
+Le diagramme suivant présente l'architecture logicielle et matérielle
+du système, les différents modules et leurs interactions.
+
+![Diagramme d'architecture de la poinçonneuse CNC](images/architecture.png)
