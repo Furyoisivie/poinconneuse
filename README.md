@@ -242,6 +242,11 @@ approximative, sous la caméra. Orange = déplacement en cours, bleu = dernier
   sur la machine.
 - Prise d'origine obligatoire ; Y descend jusqu'à −9,5 mm (`AXIS_MIN_UM` du firmware).
 
+Mode **Décalage œil** (à côté de Jog continu et Pas à pas) : chaque flèche
+passe à l'œil voisin (X± = colonne voisine, Y± = ligne voisine). Si la machine
+est sur un œil (à moins d'un demi-pas), la position exacte du voisin est visée,
+sans dérive d'arrondi ; sinon, déplacement d'un pas de grille (8,9565 / 7,133 mm).
+
 ## Détection des yeux
 
 - **Mode couleur** (par défaut) : un œil est ce qui s'écarte de la couleur locale

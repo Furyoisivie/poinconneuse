@@ -415,19 +415,26 @@ class CNCInterface(ctk.CTk):
         # --- SÉLECTEUR DE MODE ---
         track = ctk.CTkFrame(panel, fg_color=TRACK, corner_radius=10)
         track.pack(fill="x", padx=12, pady=(12, 4))
-        track.grid_columnconfigure((0, 1), weight=1)
+        track.grid_columnconfigure((0, 1, 2), weight=1, uniform="mode")
 
         self.btn_jog = ctk.CTkButton(
-            track, text="Jog continu", font=(FONT, 13, "bold"), height=34,
+            track, text="Jog continu", font=(FONT, 12, "bold"), height=34,
             corner_radius=8, command=self.set_jog_mode
         )
         self.btn_jog.grid(row=0, column=0, sticky="ew", padx=(4, 2), pady=4)
 
         self.btn_pas = ctk.CTkButton(
-            track, text="Pas à pas", font=(FONT, 13, "bold"), height=34,
+            track, text="Pas à pas", font=(FONT, 12, "bold"), height=34,
             corner_radius=8, command=self.set_pas_mode
         )
-        self.btn_pas.grid(row=0, column=1, sticky="ew", padx=(2, 4), pady=4)
+        self.btn_pas.grid(row=0, column=1, sticky="ew", padx=2, pady=4)
+
+        # Chaque appui passe à l'œil voisin de la grille (grille.py).
+        self.btn_oeil = ctk.CTkButton(
+            track, text="Décalage œil", font=(FONT, 12, "bold"), height=34,
+            corner_radius=8, command=self.set_oeil_mode
+        )
+        self.btn_oeil.grid(row=0, column=2, sticky="ew", padx=(2, 4), pady=4)
 
         self.lbl_dep = ctk.CTkLabel(panel, text="", font=(FONT, 11), text_color=MUTED)
         self.lbl_dep.pack(pady=(0, 0))
@@ -1283,18 +1290,25 @@ class CNCInterface(ctk.CTk):
     def grid_go(self, colonne, ligne):
         name = f"œil C{colonne + 1} L{ligne + 1}"
         link = self.link
+
+        def refuse(text, color):
+            # Grille fermée (mode « Décalage œil ») : le refus va dans l'historique.
+            self.set_grid_status(text, color)
+            if self._grid_win is None:
+                self.log_event(f"REFUSÉ : {name} — {text}")
+
         if self._grid_expected is not None:
-            self.set_grid_status("Déplacement en cours, attendre ou STOP", WARN)
+            refuse("Déplacement en cours, attendre ou STOP", WARN)
             return
         if not self.uart_online:
-            self.set_grid_status("Liaison avec le slave absente", DANGER)
+            refuse("Liaison avec le slave absente", DANGER)
             return
         if link.remote_homed is not True or link.remote_pos_um is None:
-            self.set_grid_status("Prise d'origine (HOME) à faire d'abord", DANGER)
+            refuse("Prise d'origine (HOME) à faire d'abord", DANGER)
             return
         if link.remote_state != "IDLE":
             state = SLAVE_STATE_LABELS.get(link.remote_state, link.remote_state)
-            self.set_grid_status(f"Slave occupé : {state}", WARN)
+            refuse(f"Slave occupé : {state}", WARN)
             return
 
         self.stop_current_jog()
@@ -1319,6 +1333,7 @@ class CNCInterface(ctk.CTk):
         self._grid_current = self._grid_target
         col, lig = self._grid_target
         self.set_grid_status(f"Œil C{col + 1} L{lig + 1} sous la caméra", OK)
+        self.log_event(f"Grille : œil C{col + 1} L{lig + 1} atteint")
         self.refresh_grid_colors()
 
     def cancel_grid_moves(self, reason):
@@ -1592,6 +1607,9 @@ class CNCInterface(ctk.CTk):
 
     def direction_button_action(self, direction):
         """Envoie un déplacement ponctuel, distance exprimée en mm."""
+        if getattr(self, "current_mode", "jog") == "oeil":
+            self.eye_step(direction)
+            return
         if getattr(self, "current_mode", "jog") != "pas":
             return
 
@@ -1619,26 +1637,61 @@ class CNCInterface(ctk.CTk):
         self.link.move(direction, micrometers)
         self.log_event(f"MOVE {direction} {distance:g} mm envoyé")
 
+    def eye_step(self, direction):
+        """Mode « Décalage œil » : va à l'œil voisin. Sur un œil de la grille,
+        vise la position exacte du voisin (pas de dérive d'arrondi) ; hors
+        grille, avance d'un pas de grille."""
+        self.stop_current_jog()
+        pos = self.link.remote_pos_um
+        current = grille.oeil_le_plus_proche(pos) if pos is not None else None
+        if current is None:
+            micrometers = grille.pas_um(direction)
+            self.link.move(direction, micrometers)
+            self.log_event(f"MOVE {direction} {micrometers / 1000:g} mm envoyé (1 pas de grille)")
+            return
+        target = grille.voisin(*current, direction)
+        if target is None:
+            self.log_event(f"Décalage œil : bord de la grille "
+                           f"(œil C{current[0] + 1} L{current[1] + 1})")
+            return
+        self.grid_go(*target)
+
     def toggle_history_visibility(self):
         """Affiche ou masque l'historique des commandes."""
         self.refresh_right_panel()
 
-    def set_mode_buttons(self, active, inactive):
-        active.configure(fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#FFFFFF")
-        inactive.configure(fg_color="transparent", hover_color=FIELD_HOVER, text_color=MUTED)
+    def set_mode_buttons(self, active):
+        for btn in (self.btn_jog, self.btn_pas, self.btn_oeil):
+            if btn is active:
+                btn.configure(fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#FFFFFF")
+            else:
+                btn.configure(fg_color="transparent", hover_color=FIELD_HOVER, text_color=MUTED)
 
-    def set_jog_mode(self):
-        self.current_mode = "jog"
-        self.set_mode_buttons(self.btn_jog, self.btn_pas)
-        self.lbl_dep.configure(text="Maintenir une flèche pour déplacer en continu")
+    def disable_step_buttons(self):
         self.lbl_step.configure(text_color=DIM)
         for btn in self.step_buttons.values():
             btn.configure(state="disabled", fg_color="transparent", text_color_disabled=DIM)
 
+    def set_jog_mode(self):
+        self.current_mode = "jog"
+        self.set_mode_buttons(self.btn_jog)
+        self.lbl_dep.configure(text="Maintenir une flèche pour déplacer en continu")
+        self.disable_step_buttons()
+
+    def set_oeil_mode(self):
+        self.stop_current_jog()
+        self.current_mode = "oeil"
+        self.set_mode_buttons(self.btn_oeil)
+        self.lbl_dep.configure(
+            text=f"Chaque appui passe à l'œil voisin (X {grille.PAS_X_MM:g} mm, "
+                 f"Y {grille.PAS_Y_MM:g} mm)"
+        )
+        self.disable_step_buttons()
+
     def set_pas_mode(self):
         self.stop_current_jog()
         self.current_mode = "pas"
-        self.set_mode_buttons(self.btn_pas, self.btn_jog)
+        self.set_mode_buttons(self.btn_pas)
         self.lbl_dep.configure(text="Chaque appui déplace de l'avance choisie")
         self.lbl_step.configure(text_color=MUTED)
         for btn in self.step_buttons.values():

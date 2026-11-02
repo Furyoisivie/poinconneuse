@@ -11,7 +11,7 @@ cartographie œil par œil du code d'origine.
 """
 
 import math
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 NB_COLONNES = 15
 NB_LIGNES = 12
@@ -42,6 +42,36 @@ def position_oeil_mm(colonne: int, ligne: int) -> Tuple[float, float]:
     x = X_START_MM + dx * c + dy * s + CAMERA_OFFSET_MM[0]
     y = Y_START_MM - dx * s + dy * c + CAMERA_OFFSET_MM[1]
     return x, y
+
+
+def oeil_le_plus_proche(position_um: Tuple[int, int]) -> Optional[Tuple[int, int]]:
+    """Œil (colonne, ligne) sous lequel se trouve la machine, à moins d'un
+    demi-pas en X et en Y ; None hors de la grille."""
+    x, y = position_um[0] / 1000.0, position_um[1] / 1000.0
+    best, best_d = None, None
+    for colonne in range(NB_COLONNES):
+        for ligne in range(NB_LIGNES):
+            ox, oy = position_oeil_mm(colonne, ligne)
+            if abs(x - ox) <= PAS_X_MM / 2 and abs(y - oy) <= PAS_Y_MM / 2:
+                d = (x - ox) ** 2 + (y - oy) ** 2
+                if best_d is None or d < best_d:
+                    best, best_d = (colonne, ligne), d
+    return best
+
+
+def voisin(colonne: int, ligne: int, direction: str) -> Optional[Tuple[int, int]]:
+    """Œil voisin dans la direction "X+", "X-", "Y+" ou "Y-" (X+ = colonne
+    suivante, Y+ = ligne suivante) ; None au bord de la grille."""
+    dc, dl = {"X+": (1, 0), "X-": (-1, 0), "Y+": (0, 1), "Y-": (0, -1)}[direction]
+    colonne, ligne = colonne + dc, ligne + dl
+    if 0 <= colonne < NB_COLONNES and 0 <= ligne < NB_LIGNES:
+        return colonne, ligne
+    return None
+
+
+def pas_um(direction: str) -> int:
+    """Pas de la grille sur l'axe de la direction, en µm."""
+    return int(round((PAS_X_MM if direction[0] == "X" else PAS_Y_MM) * 1000))
 
 
 def deplacements(position_um: Tuple[int, int], cible_mm: Tuple[float, float]) -> List[Tuple[str, int]]:

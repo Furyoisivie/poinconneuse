@@ -51,6 +51,30 @@ class TestGrille(unittest.TestCase):
         self.assertEqual(grille.deplacements((1280, -8750), (10.237, -1.617)),
                          [("X+", 8957), ("Y+", 7133)])
 
+    def test_oeil_le_plus_proche(self):
+        x, y = grille.position_oeil_mm(6, 4)
+        self.assertEqual(grille.oeil_le_plus_proche((int(x * 1000), int(y * 1000))), (6, 4))
+        # Décalé de presque un demi-pas : toujours le même œil.
+        self.assertEqual(grille.oeil_le_plus_proche((int(x * 1000) + 4000, int(y * 1000) - 3000)), (6, 4))
+        # Fin de prise d'origine (X 5, Y 0) : entre deux yeux en Y, rattaché au plus proche.
+        self.assertIsNotNone(grille.oeil_le_plus_proche((5000, 0)))
+        self.assertIsNone(grille.oeil_le_plus_proche((-20000, 0)))
+        self.assertIsNone(grille.oeil_le_plus_proche((5000, 120000)))
+
+    def test_voisin(self):
+        self.assertEqual(grille.voisin(6, 4, "X+"), (7, 4))
+        self.assertEqual(grille.voisin(6, 4, "X-"), (5, 4))
+        self.assertEqual(grille.voisin(6, 4, "Y+"), (6, 5))
+        self.assertEqual(grille.voisin(6, 4, "Y-"), (6, 3))
+        self.assertIsNone(grille.voisin(0, 0, "X-"))
+        self.assertIsNone(grille.voisin(0, 0, "Y-"))
+        self.assertIsNone(grille.voisin(grille.NB_COLONNES - 1, 0, "X+"))
+        self.assertIsNone(grille.voisin(0, grille.NB_LIGNES - 1, "Y+"))
+
+    def test_pas_um(self):
+        self.assertIn(grille.pas_um("X+"), (8956, 8957))  # 8956,5 µm
+        self.assertEqual(grille.pas_um("Y-"), 7133)
+
     def test_deja_en_place(self):
         self.assertEqual(grille.deplacements((1280, -8750), (1.281, -8.749)), [])
         self.assertEqual(grille.deplacements((1280, -8750), (1.28, -8.74)), [("Y+", 10)])
