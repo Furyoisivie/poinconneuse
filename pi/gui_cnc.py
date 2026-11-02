@@ -1196,7 +1196,8 @@ class CNCInterface(ctk.CTk):
         self._grid_canvas.bind("<Button-1>", self.on_grid_touch)
 
     def draw_grid_eyes(self):
-        """Dessine les 180 yeux à l'échelle du canevas, ligne 1 en haut."""
+        """Dessine les 180 yeux à l'échelle du canevas. Comme sur la machine,
+        l'origine (œil 1,1) est en bas à gauche : Y croît vers le haut."""
         canvas = self._grid_canvas
         width, height = canvas.winfo_width(), canvas.winfo_height()
         if width < 50 or height < 50:
@@ -1209,20 +1210,20 @@ class CNCInterface(ctk.CTk):
         xs = [x for x, _ in centers.values()]
         ys = [y for _, y in centers.values()]
         margin = 0.6  # en pas de grille, autour des yeux extrêmes
-        left, top = 22, 18  # place des numéros de colonne / ligne
+        left, bottom = 22, 18  # place des numéros de ligne / colonne
         span_x = max(xs) - min(xs) + 2 * margin * grille.PAS_X_MM
         span_y = max(ys) - min(ys) + 2 * margin * grille.PAS_Y_MM
         # Échelles X et Y séparées : la grille occupe tout l'écran.
         scale_x = (width - left - 4) / span_x
-        scale_y = (height - top - 4) / span_y
+        scale_y = (height - bottom - 4) / span_y
         x0 = left - (min(xs) - margin * grille.PAS_X_MM) * scale_x
-        y0 = top - (min(ys) - margin * grille.PAS_Y_MM) * scale_y
+        y_top = max(ys) + margin * grille.PAS_Y_MM  # Y machine au bord haut
         radius = 0.42 * min(grille.PAS_X_MM * scale_x, grille.PAS_Y_MM * scale_y)
 
         self._grid_buttons = {}
         self._grid_centers_px = {}
         for (col, lig), (x, y) in centers.items():
-            cx, cy = x0 + x * scale_x, y0 + y * scale_y
+            cx, cy = x0 + x * scale_x, 4 + (y_top - y) * scale_y
             self._grid_centers_px[(col, lig)] = (cx, cy)
             ring = canvas.create_oval(cx - radius, cy - radius, cx + radius, cy + radius,
                                       fill=FIELD, outline=DIM, width=2)
@@ -1231,7 +1232,7 @@ class CNCInterface(ctk.CTk):
                                        fill=DIM, outline="")
             self._grid_buttons[(col, lig)] = (ring, pupil)
             if lig == 0:
-                canvas.create_text(cx, top / 2 + 1, text=str(col + 1), fill=MUTED,
+                canvas.create_text(cx, height - bottom / 2, text=str(col + 1), fill=MUTED,
                                    font=(FONT, 9, "bold"))
             if col == 0:
                 canvas.create_text(left / 2, cy, text=str(lig + 1), fill=MUTED,
