@@ -2,25 +2,31 @@
 // ============================================================
 // motion.h — couche mouvement (interface commune)
 // ------------------------------------------------------------
-// Un seul axe en mouvement a la fois. Positions en um, vitesses en um/ms.
+// Un seul axe en mouvement a la fois. Positions en um, vitesses en um/s.
 // Implementations :
-//   motion_sim.cpp : simulation (prototype LOLIN, SLAVE_SIMULATION = 1)
-//   a ecrire       : STEP/DIR des TMC2209 sur STM32 (rampes, timer)
+//   motion_sim.cpp     : simulation (prototype LOLIN, SLAVE_SIMULATION = 1)
+//   motion_stepper.cpp : STEP/DIR du CNC Shield V3 (rampe trapezoidale)
 // ============================================================
 
 enum MotionEvent {
   MOTION_NONE,
   MOTION_REACHED,  // cible atteinte, axe arrete
-  MOTION_LIMIT,    // fin de course touche dans le sens du mouvement
+  MOTION_LIMIT,    // fin de course touche dans le sens du mouvement, axe arrete
 };
 
 void motionInit();
 
-// Demarre un axe (dir = +1 / -1). Sans cible, il tourne jusqu'a motionHalt().
-void motionBegin(int axis, int dir, long speed, bool hasTarget, long target);
+// Demarre un axe (dir = +1 / -1) et active les drivers. Sans cible, il
+// tourne jusqu'a motionHalt(). backlash : vers le moins, depasse la cible de
+// BACKLASH_UM puis revient dessus (sans descendre sous 0).
+void motionBegin(int axis, int dir, long speed, bool hasTarget, long target,
+                 bool backlash = false);
 
-// Arret (sur le materiel : rampe de deceleration puis arret).
+// Arret immediat (vitesses assez basses pour ne pas perdre de pas).
 void motionHalt();
+
+// Arret immediat et drivers coupes (defaut : la position n'est plus tenue).
+void motionDisable();
 
 bool motionActive();
 

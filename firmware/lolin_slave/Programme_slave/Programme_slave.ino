@@ -1,20 +1,18 @@
 // ============================================================
-// Slave de la poinconneuse — prototype LOLIN D1 MINI / ESP8266 (cible : STM32)
-// UART 115200 bauds vers la Raspberry Pi, protocole v2.
+// Slave de la poinconneuse — UART 115200 bauds vers la Raspberry Pi, protocole v2.
 //
-// IMPORTANT : version prototype. Avec SLAVE_SIMULATION = 1 (config.h), aucun
-// moteur n'est commande : axes, fins de course et arret d'urgence sont simules.
+// Cartes (choix automatique d'apres la carte selectionnee, voir config.h) :
+//   Arduino UNO + CNC Shield V3 : machine reelle (SLAVE_SIMULATION = 0)
+//   LOLIN D1 mini / ESP8266     : prototype, axes, fins de course et arret
+//                                 d'urgence simules (SLAVE_SIMULATION = 1)
 //
 // Modules :
 //   config.h                 reglages (vitesses, course, delais, broches)
 //   protocol.h / .cpp        trames $seq,CMD,...*CRC, CRC-8
 //   link.h / .cpp            lecture UART, heartbeat, anti-doublon, perte de liaison
 //   machine.h / .cpp         etat machine et commandes (detail du protocole)
-//   motion.h + motion_*.cpp  mouvements des axes (motion_sim.cpp : simulation)
-//   io.h + io_*.cpp          fins de course, arret d'urgence (io_sim.cpp : simulation)
-//
-// Pour le STM32 : ecrire motion_tmc2209.cpp et io_stm32.cpp (memes .h),
-// passer SLAVE_SIMULATION a 0 ; protocole, liaison et etat machine ne changent pas.
+//   motion.h + motion_*.cpp  mouvements des axes (stepper : STEP/DIR, sim : simulation)
+//   io.h + io_*.cpp          fins de course, arret d'urgence (cncshield : reel, sim : simulation)
 // ============================================================
 
 #include "config.h"
@@ -31,6 +29,7 @@ void setup() {
 
 void loop() {
   linkReadSerial();
+  ioUpdate();
   machineUpdate();
   linkCheckTimeout();
 }

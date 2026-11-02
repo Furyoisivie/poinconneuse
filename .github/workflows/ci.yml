@@ -1,6 +1,7 @@
 # Vérifications automatiques à chaque push et pull request :
 #  - tests Python de la Raspberry Pi (liaison, état machine, page web) ;
-#  - compilation du firmware du slave pour la LOLIN D1 mini, sans avertissement.
+#  - tests du firmware du slave sur PC (etat machine, prise d'origine, rampe) ;
+#  - compilation du firmware pour la LOLIN D1 mini et l'Arduino UNO, sans avertissement.
 name: CI
 
 on:
@@ -35,6 +36,16 @@ jobs:
       - name: Tests
         run: python -m unittest discover -s tests -v
 
+  firmware-tests:
+    name: Tests firmware (g++)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tests
+        run: bash firmware/tests/run_tests.sh
+
   firmware-lolin:
     name: Firmware LOLIN D1 mini
     runs-on: ubuntu-latest
@@ -58,6 +69,42 @@ jobs:
         run: |
           arduino-cli core update-index --additional-urls "$ESP8266_URL"
           arduino-cli core install esp8266:esp8266@3.1.2 --additional-urls "$ESP8266_URL"
+
+      - name: Compilation
+        run: |
+          arduino-cli compile --fqbn "$FQBN" --warnings all "$SKETCH" 2>&1 | tee build.log
+          exit "${PIPESTATUS[0]}"
+
+      - name: Aucun avertissement dans le code du slave
+        shell: bash
+        run: |
+          if grep -E "Programme_slave/.*(warning|error):" build.log; then
+            echo "::error::Avertissements de compilation dans le firmware du slave"
+            exit 1
+          fi
+
+  firmware-uno:
+    name: Firmware Arduino UNO + CNC Shield V3
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SKETCH: firmware/lolin_slave/Programme_slave
+      FQBN: arduino:avr:uno
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: arduino/setup-arduino-cli@v2
+
+      - name: Cache du cœur AVR
+        uses: actions/cache@v4
+        with:
+          path: ~/.arduino15
+          key: arduino15-avr-1.8.6
+
+      - name: Cœur Arduino AVR 1.8.6
+        run: |
+          arduino-cli core update-index
+          arduino-cli core install arduino:avr@1.8.6
 
       - name: Compilation
         run: |

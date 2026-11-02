@@ -7,6 +7,12 @@
 #include "protocol.h"
 
 static bool linkUp = false;
+
+static void setLinkLed(bool on) {
+  if (LINK_LED_ENABLED) {
+    digitalWrite(LINK_LED_PIN, on ? LINK_LED_ON : !LINK_LED_ON);
+  }
+}
 static unsigned long lastFrameMs = 0;
 
 static char inputBuffer[MAX_LINE_LENGTH];
@@ -67,7 +73,7 @@ static void processLine(char* line, size_t len) {
   if (!linkUp) {
     linkUp = true;
     machineLinkRestored();
-    digitalWrite(LINK_LED_PIN, LOW);
+    setLinkLed(true);
   }
 
   // Heartbeat : renvoie l'etat, sans memoire anti-doublon.
@@ -101,8 +107,10 @@ static void processLine(char* line, size_t len) {
 // API
 // ------------------------------------------------------------
 void linkInit() {
-  pinMode(LINK_LED_PIN, OUTPUT);
-  digitalWrite(LINK_LED_PIN, HIGH);
+  if (LINK_LED_ENABLED) {
+    pinMode(LINK_LED_PIN, OUTPUT);
+  }
+  setLinkLed(false);
 
   Serial.begin(SERIAL_BAUDRATE);
   memset(dedup, 0, sizeof(dedup));
@@ -167,7 +175,7 @@ void linkReadSerial() {
 void linkCheckTimeout() {
   if (linkUp && millis() - lastFrameMs >= LINK_TIMEOUT_MS) {
     linkUp = false;
-    digitalWrite(LINK_LED_PIN, HIGH);
+    setLinkLed(false);
     machineLinkLost();
     sendFrame(0, "EV,LINKLOST");
   }

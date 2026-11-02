@@ -13,7 +13,8 @@ static long axisPos[AXIS_COUNT] = {0, 0};      // position connue, en um (0 au d
 
 static int8_t motionAxis = -1;                 // -1 = aucun mouvement
 static int8_t motionDir = 0;                   // +1 / -1
-static long motionSpeed = 0;                   // um/ms
+static long motionSpeed = 0;                   // um/s
+static long motionRemainder = 0;               // reste de speed*ms/1000, en um/1000
 static bool motionHasTarget = false;
 static long motionTarget = 0;
 static unsigned long lastMotionMs = 0;
@@ -28,18 +29,25 @@ long simPhysicalUm(int axis) {
 void motionInit() {
 }
 
-void motionBegin(int axis, int dir, long speed, bool hasTarget, long target) {
+void motionBegin(int axis, int dir, long speed, bool hasTarget, long target,
+                 bool backlash) {
+  (void)backlash;  // pas de jeu mecanique en simulation
   motionAxis = (int8_t)axis;
   motionDir = (int8_t)dir;
   motionSpeed = speed;
   motionHasTarget = hasTarget;
   motionTarget = target;
+  motionRemainder = 0;
   lastMotionMs = millis();
 }
 
 void motionHalt() {
   motionAxis = -1;
   motionDir = 0;
+}
+
+void motionDisable() {
+  motionHalt();
 }
 
 bool motionActive() {
@@ -69,7 +77,9 @@ MotionEvent motionUpdate() {
   }
 
   int axis = motionAxis;
-  long step = motionSpeed * (long)elapsed;
+  long travel = motionSpeed * (long)elapsed + motionRemainder;
+  long step = travel / 1000;
+  motionRemainder = travel % 1000;
   bool reached = false;
   if (motionHasTarget) {
     long remaining = labs(motionTarget - axisPos[axis]);
@@ -82,6 +92,7 @@ MotionEvent motionUpdate() {
   simPhysical[axis] += motionDir * step;
 
   if ((motionDir < 0 && hwLimitMin(axis)) || (motionDir > 0 && hwLimitMax(axis))) {
+    motionHalt();
     return MOTION_LIMIT;
   }
   if (reached) {

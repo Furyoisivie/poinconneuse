@@ -19,7 +19,13 @@ static char jogDirection[3] = "";
 static unsigned long lastJogMs = 0;
 
 static uint8_t motionSeq = 0;     // seq du MOVE/HOME en cours (pour EV,DONE / EV,ABORTED)
-static uint8_t homingStep = 0;    // 0 = X cherche, 1 = X recule, 2 = Y cherche, 3 = Y recule
+
+// Prise d'origine : phases de chaque axe, separees par une pause.
+enum HomingPhase { HOME_FAST_SEEK, HOME_BACKOFF, HOME_SLOW_SEEK, HOME_RELEASE, HOME_TO_END };
+static int homingAxis = 0;
+static HomingPhase homingPhase = HOME_FAST_SEEK;
+static bool homingPaused = false;
+static unsigned long homingPauseStartMs = 0;
 
 static const char* stateName() {
   switch (machineState) {
@@ -82,8 +88,9 @@ static void enterFault(FaultCode code) {
   faultCode = code;
   if (code != FAULT_LINK) {
     // Fin de course percute, moteurs coupes, origine introuvable :
-    // la position n'est plus fiable.
+    // la position n'est plus fiable, les drivers sont coupes.
     homed = false;
+    motionDisable();
     char body[24];
     snprintf(body, sizeof(body), "EV,FAULT,%s", faultName());
     sendFrame(0, body);
@@ -91,18 +98,80 @@ static void enterFault(FaultCode code) {
 }
 
 // ------------------------------------------------------------
-// Prise d'origine : X puis Y, chacun cherche son fin de course mini
-// puis recule jusqu'a 0.
+// Prise d'origine : X puis Y. Pour chaque axe (code de reference) :
+//   approche rapide du fin de course mini -> recul HOME_BACKOFF_UM
+//   -> approche lente -> degagement lent jusqu'au relachement du capteur
+//   (position -HOME_OFFSET_UM) -> deplacement vers HOME_END_UM.
+// Chaque recherche a une course maxi : au-dela, le capteur est considere en
+// panne (FAULT HOME) au lieu de laisser l'axe partir en butee.
 // ------------------------------------------------------------
-static void startHomingStep() {
-  int axis = homingStep / 2;
-  if (homingStep % 2 == 0) {
-    // Recherche, avec une course maxi : au-dela, le fin de course est
-    // considere en panne (sinon l'axe partirait en butee mecanique).
-    long maxTravel = AXIS_MAX_UM[axis] + 4 * HOME_PULLOFF_UM;
-    motionBegin(axis, -1, HOME_SPEED, true, motionPosition(axis) - maxTravel);
+static void startHomingPhase() {
+  int axis = homingAxis;
+  long position = motionPosition(axis);
+  switch (homingPhase) {
+    case HOME_FAST_SEEK:
+      motionBegin(axis, -1, HOME_FAST_SPEED, true,
+                  position - (AXIS_MAX_UM[axis] + HOME_OFFSET_UM[axis] + HOME_SLOW_MAX_UM));
+      break;
+    case HOME_BACKOFF:
+      motionBegin(axis, 1, HOME_BACKOFF_SPEED, true, position + HOME_BACKOFF_UM);
+      break;
+    case HOME_SLOW_SEEK:
+      motionBegin(axis, -1, HOME_SLOW_SPEED, true, position - HOME_SLOW_MAX_UM);
+      break;
+    case HOME_RELEASE:
+      motionBegin(axis, 1, HOME_RELEASE_SPEED, true, position + HOME_RELEASE_MAX_UM);
+      break;
+    case HOME_TO_END:
+      motionBegin(axis, 1, MOVE_SPEED, true, HOME_END_UM[axis]);
+      break;
+  }
+}
+
+// Phase suivante, apres une pause de HOME_PAUSE_MS.
+static void nextHomingPhase(HomingPhase phase) {
+  homingPhase = phase;
+  homingPaused = true;
+  homingPauseStartMs = millis();
+}
+
+static void updateHoming(MotionEvent ev) {
+  if (homingPaused) {
+    if (millis() - homingPauseStartMs >= HOME_PAUSE_MS) {
+      homingPaused = false;
+      startHomingPhase();
+    }
+    return;
+  }
+
+  // Degagement : le capteur relache donne la reference de l'axe.
+  if (homingPhase == HOME_RELEASE && ev == MOTION_NONE && !hwLimitMin(homingAxis)) {
+    motionHalt();
+    motionSetPosition(homingAxis, -HOME_OFFSET_UM[homingAxis]);
+    nextHomingPhase(HOME_TO_END);
+    return;
+  }
+  if (ev == MOTION_NONE) {
+    return;
+  }
+
+  bool seeking = homingPhase == HOME_FAST_SEEK || homingPhase == HOME_SLOW_SEEK;
+  if (seeking && ev == MOTION_LIMIT) {
+    nextHomingPhase(homingPhase == HOME_FAST_SEEK ? HOME_BACKOFF : HOME_RELEASE);
+  } else if (homingPhase == HOME_BACKOFF && ev == MOTION_REACHED) {
+    nextHomingPhase(HOME_SLOW_SEEK);
+  } else if (homingPhase == HOME_TO_END && ev == MOTION_REACHED) {
+    homingAxis++;
+    if (homingAxis < AXIS_COUNT) {
+      nextHomingPhase(HOME_FAST_SEEK);
+      return;
+    }
+    homed = true;
+    machineState = ST_IDLE;
+    sendEvent("DONE", motionSeq);
   } else {
-    motionBegin(axis, 1, HOME_SPEED, true, 0);
+    // Capteur introuvable, jamais relache, ou fin de course inattendu.
+    enterFault(FAULT_HOME);
   }
 }
 
@@ -111,35 +180,12 @@ static void startHomingStep() {
 // ------------------------------------------------------------
 static void updateMotion() {
   MotionEvent ev = motionUpdate();
-  if (ev == MOTION_NONE) {
+  if (machineState == ST_HOMING) {
+    updateHoming(ev);
     return;
   }
-
-  if (machineState == ST_HOMING) {
-    bool seeking = homingStep % 2 == 0;
-    if (ev == MOTION_LIMIT && seeking) {
-      // Fin de course mini atteint : cette position vaut -HOME_PULLOFF_UM.
-      motionHalt();
-      motionSetPosition(homingStep / 2, -HOME_PULLOFF_UM);
-      homingStep++;
-      startHomingStep();
-      return;
-    }
-    if (ev == MOTION_REACHED && seeking) {
-      enterFault(FAULT_HOME);
-      return;
-    }
-    if (ev == MOTION_REACHED) {
-      homingStep++;
-      if (homingStep < 4) {
-        startHomingStep();
-        return;
-      }
-      homed = true;
-      machineState = ST_IDLE;
-      sendEvent("DONE", motionSeq);
-      return;
-    }
+  if (ev == MOTION_NONE) {
+    return;
   }
 
   if (ev == MOTION_LIMIT) {
@@ -238,7 +284,7 @@ static void executeMove(uint8_t seq, char** fields, size_t count, char* reply, s
     snprintf(reply, replySize, "NAK,LIMIT");
     return;
   }
-  motionBegin(axis, dir, MOVE_SPEED, true, target);
+  motionBegin(axis, dir, MOVE_SPEED, true, target, true);
   motionSeq = seq;
   machineState = ST_MOVING;
   snprintf(reply, replySize, "ACK");
@@ -254,10 +300,12 @@ static void executeHome(uint8_t seq, char* reply, size_t replySize) {
     return;
   }
   homed = false;
-  homingStep = 0;
+  homingAxis = 0;
+  homingPhase = HOME_FAST_SEEK;
+  homingPaused = false;
   motionSeq = seq;
   machineState = ST_HOMING;
-  startHomingStep();
+  startHomingPhase();
   snprintf(reply, replySize, "ACK");
 }
 

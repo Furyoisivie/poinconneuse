@@ -9,12 +9,15 @@
 void ioInit() {
 }
 
+void ioUpdate() {
+}
+
 bool hwLimitMin(int axis) {
   return simPhysicalUm(axis) <= 0;
 }
 
 bool hwLimitMax(int axis) {
-  return simPhysicalUm(axis) >= AXIS_MAX_UM[axis] + 2 * HOME_PULLOFF_UM;
+  return simPhysicalUm(axis) >= AXIS_MAX_UM[axis] + HOME_OFFSET_UM[axis] + 2000L;
 }
 
 bool hwEstop() {

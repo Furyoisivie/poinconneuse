@@ -21,20 +21,21 @@ Raspberry Pi 4 (écran tactile 800×480, caméra CSI OV5647)
    │  UART 115 200 bauds, trames avec CRC — GPIO14 (TX) → RX, GPIO15 (RX) ← TX, masse commune
    ▼
 Microcontrôleur « slave »
-   prototype : LOLIN (WEMOS) D1 mini / ESP8266
-   cible     : STM32 + drivers TMC2209 (carte du dossier pcb/)
+   machine   : Arduino UNO + CNC Shield V3 (pilotage réel des moteurs)
+   prototype : LOLIN (WEMOS) D1 mini / ESP8266 (moteurs simulés)
+   à venir   : STM32 + drivers TMC2209 (carte du dossier pcb/)
 ```
 
 > [!WARNING]
 > **Version prototype — pas encore déployable en production.**
-> Le firmware actuel tourne sur une LOLIN D1 mini et **simule** les moteurs,
-> les fins de course et l'arrêt d'urgence. Le protocole, l'état machine et le
-> côté Raspberry Pi sont validés sur la machine, mais la version finale demande
-> encore du travail sur le code Arduino / microcontrôleur :
-> - portage sur STM32 (`motion_*.cpp` et `io_*.cpp` à écrire pour le matériel réel) ;
-> - pilotage réel des TMC2209 (STEP/DIR, rampes d'accélération) ;
-> - lecture des vrais fins de course et d'un arrêt d'urgence câblé, watchdog ;
-> - réglage de la course utile (`AXIS_MAX_UM`) et des vitesses ;
+> Le pilotage réel des moteurs sur Arduino UNO + CNC Shield V3 (rampe,
+> prise d'origine, rattrapage de jeu, repris du code de la machine) est testé
+> sur PC mais **pas encore validé sur la machine**. Il reste :
+> - essai sur la machine, réglage de la course utile (`AXIS_MAX_UM`) : il n'y a
+>   pas de fin de course maxi ;
+> - arrêt d'urgence câblé coupant l'alimentation des moteurs, watchdog ;
+> - adaptation de niveau 5 V → 3,3 V sur la ligne TX du UNO vers la Pi ;
+> - portage sur STM32 + TMC2209 (`motion_*.cpp` et `io_*.cpp`) ;
 > - acquisition des données capteurs.
 
 ## Organisation
@@ -47,7 +48,9 @@ Microcontrôleur « slave »
 | `pi/web_app.py` | Page web de réglage de la détection (flux vidéo + curseurs), ouverte par le bouton QR |
 | `pi/params.json` | Réglages de détection de référence (la machine garde les siens, voir Déploiement) |
 | `pi/outils/` | Outils autonomes : calibration du champ de vision et fisheye, tests UART, ancienne page `detection_yeux.py` |
-| `firmware/lolin_slave/` | Firmware de prototypage ESP8266, découpé en modules (protocole, liaison, état machine, mouvements, entrées) |
+| `firmware/lolin_slave/` | Firmware du slave (UNO + CNC Shield V3 ou LOLIN simulée), découpé en modules (protocole, liaison, état machine, mouvements, entrées) |
+| `firmware/tests/` | Tests du firmware sur PC (g++), mécanique simulée au niveau des broches |
+| `firmware/reference/` | Code d'origine de la machine (Poinconneuse_A), source de la rampe et de la prise d'origine |
 | `pcb/` | Projet KiCad de la carte de commande (STM32, TMC2209, E/S, alimentation) et nomenclatures |
 | `deploy/` | Script de déploiement vers la Pi et service systemd de l'interface |
 
@@ -96,7 +99,7 @@ Messages spontanés du slave : `EV,BOOT,<version>`, `EV,LINKLOST`,
      ┌──┴───┐  MOVE (origine faite) ┌────────┐  arrivée (EV,DONE) / STOP (EV,ABORTED)
      │ IDLE ├──────────────────────►│ MOVING ├──────► IDLE
      └──┬───┘                       └────────┘
-        │ HOME  ┌────────┐ X puis Y : recherche du fin de course mini, recul à 0
+        │ HOME  ┌────────┐ X puis Y : approche rapide, recul, approche lente, dégagement
         └──────►│ HOMING ├──────► IDLE, origine faite (EV,DONE)
                 └────────┘
 
@@ -110,10 +113,10 @@ Messages spontanés du slave : `EV,BOOT,<version>`, `EV,LINKLOST`,
 - Origine faite : `MOVE` et jog limités à la course utile `0..AXIS_MAX_UM` (à
   régler dans le firmware) ; sans origine, seuls les fins de course protègent.
 - Sur l'écran, le bouton **HOME** acquitte un défaut puis refait l'origine.
+- `MOVE` vers le moins en X : rattrapage de jeu (dépassement de 1 mm puis retour).
+- Défaut (sauf liaison perdue) : drivers coupés, nouvelle origine nécessaire.
 - Sur le prototype LOLIN, les axes, fins de course et l'arrêt d'urgence sont
-  **simulés** (`motion_sim.cpp`, `io_sim.cpp`) : c'est la seule partie à
-  réécrire pour le STM32 (STEP/DIR des TMC2209, entrées capteurs), voir
-  « Firmware » plus bas.
+  **simulés** (`motion_sim.cpp`, `io_sim.cpp`), voir « Firmware » plus bas.
 
 **Sécurités**
 
@@ -159,18 +162,40 @@ Depuis Git Bash, à la racine du dépôt (connexion SSH par clé vers `eye@192.1
 Dépendances sur la Pi (paquets Debian) : `python3-picamera2`, `python3-opencv`,
 `python3-flask`, `python3-serial`, `python3-pil`, et `customtkinter`.
 
-## Firmware de prototypage (LOLIN D1 mini)
+## Firmware du slave
 
 Ouvrir `firmware/lolin_slave/Programme_slave/Programme_slave.ino` dans l'IDE
-Arduino, carte « LOLIN(WEMOS) D1 R2 & mini » (cœur ESP8266), ou :
+Arduino. La couche matérielle est choisie d'après la carte sélectionnée
+(`SLAVE_SIMULATION` dans `config.h`) :
 
-```bash
-arduino-cli compile --fqbn esp8266:esp8266:d1_mini firmware/lolin_slave/Programme_slave
-```
+| Carte | Couche | Compilation |
+|---|---|---|
+| Arduino UNO + CNC Shield V3 | réelle : `motion_stepper.cpp`, `io_cncshield.cpp` | `arduino-cli compile --fqbn arduino:avr:uno firmware/lolin_slave/Programme_slave` |
+| LOLIN(WEMOS) D1 R2 & mini | simulée : `motion_sim.cpp`, `io_sim.cpp` | `arduino-cli compile --fqbn esp8266:esp8266:d1_mini firmware/lolin_slave/Programme_slave` |
 
-Les broches TX/RX du D1 mini sont partagées avec son port USB : débrancher la
-Pi pour flasher, et l'USB d'un PC pour tester avec la Pi. La LED intégrée est
-allumée quand la liaison avec la Pi est active.
+Sur les deux cartes, TX/RX sont partagés avec le port USB : débrancher la
+Pi pour flasher, et l'USB d'un PC pour tester avec la Pi. Sur la LOLIN, la
+LED intégrée est allumée quand la liaison avec la Pi est active ; sur le UNO,
+D13 est la broche SpinDir du CNC Shield (bouton de la machine) et n'est pas
+utilisée.
+
+**Machine réelle (UNO + CNC Shield V3)** — repris du code de la machine
+(`firmware/reference/Poinconneuse_A-main`, `moteur.h` / `homing.h` /
+`mouvements.h`) :
+
+| Réglage (`config.h`) | Valeur |
+|---|---|
+| Broches | EN 8 (actif bas), STEP X/Y 2/3, DIR X/Y 5/6, fins de course mini X/Y 9/10 (actifs bas, anti-rebond 1 ms) |
+| Mécanique | 800 pas/mm (1 pas = 1,25 µm) |
+| Vitesses | 2,5 mm/s (2 000 pas/s) en jog et en `MOVE` |
+| Rampe trapézoïdale | départ 800 pas/s, accélération 16 000 pas/s², triangulaire sur les trajets courts |
+| Prise d'origine | rapide 2,5 mm/s → recul 3 mm → lente → dégagement jusqu'au relâchement ; X : origine au capteur, puis 5 mm ; Y : capteur à −10 mm, puis 0 |
+| Rattrapage de jeu | 1 mm en X, sur les `MOVE` vers le moins |
+
+Les arrêts (`STOP`, `JOGSTOP`, fin de course) sont immédiats : les vitesses
+sont assez basses pour ne pas perdre de pas. La grille, la cartographie, la
+calibration par ESP32-CAM et l'écran LCD du code d'origine ne sont pas repris
+dans le slave : ces fonctions reviennent à la Raspberry Pi.
 
 Le firmware est découpé en modules ; chaque module garde ses variables dans
 son `.cpp` (`static`) et n'expose que des fonctions dans son `.h` :
@@ -178,18 +203,24 @@ son `.cpp` (`static`) et n'expose que des fonctions dans son `.h` :
 | Fichier | Rôle |
 |---|---|
 | `Programme_slave.ino` | `setup()` et `loop()` uniquement |
-| `config.h` | Réglages partagés : version, vitesses, course, délais, broches, `SLAVE_SIMULATION` |
+| `config.h` | Réglages partagés : version, vitesses, course, prise d'origine, broches, `SLAVE_SIMULATION` |
 | `protocol.h/.cpp` | Trames `$seq,CMD,...*CRC`, CRC-8, envoi des réponses et évènements |
 | `link.h/.cpp` | Lecture UART, heartbeat, anti-doublon, perte de liaison, LED |
-| `machine.h/.cpp` | État machine et commandes (description complète du protocole) |
-| `motion.h` + `motion_sim.cpp` | Mouvements des axes ; version simulée |
-| `io.h` + `io_sim.cpp` | Fins de course et arrêt d'urgence ; version simulée |
+| `machine.h/.cpp` | État machine, commandes et prise d'origine (description complète du protocole) |
+| `motion.h` + `motion_stepper.cpp` / `motion_sim.cpp` | Mouvements des axes : STEP/DIR avec rampe / simulation |
+| `io.h` + `io_cncshield.cpp` / `io_sim.cpp` | Fins de course et arrêt d'urgence : CNC Shield / simulation |
 
 Dépendances : `link` → `machine` → `motion` / `io` ; tous utilisent `protocol`
-et `config`. Pour la carte STM32 : passer `SLAVE_SIMULATION` à 0 et écrire
-`motion_tmc2209.cpp` et `io_stm32.cpp` en respectant `motion.h` et `io.h` ;
-protocole, liaison et état machine restent inchangés. Les futurs modules
-(acquisition capteurs, etc.) suivent le même principe.
+et `config`. Pour la carte STM32 : écrire `motion_tmc2209.cpp` et
+`io_stm32.cpp` en respectant `motion.h` et `io.h` ; protocole, liaison et état
+machine restent inchangés.
+
+Tests sur PC, sans carte (prise d'origine, rattrapage de jeu, rampe, défauts),
+depuis la racine du dépôt :
+
+```bash
+bash firmware/tests/run_tests.sh
+```
 
 ## Détection des yeux
 
