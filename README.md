@@ -44,6 +44,7 @@ Microcontrôleur « slave »
 |---|---|
 | `pi/` | Code de la Raspberry Pi, déployé dans `~/camera_project` |
 | `pi/gui_cnc.py` | Interface tactile : jog, pas à pas, HOME/STOP, caméra, historique, Wi-Fi, veille, redémarrage, arrêt |
+| `pi/grille.py` | Grille des yeux (15 × 12) : position de chaque œil et MOVE pour l'amener sous la caméra |
 | `pi/vision.py` | Capture caméra en tâche de fond et détection des yeux (mode couleur ou mode sombre) |
 | `pi/web_app.py` | Page web de réglage de la détection (flux vidéo + curseurs), ouverte par le bouton QR |
 | `pi/params.json` | Réglages de détection de référence (la machine garde les siens, voir Déploiement) |
@@ -221,6 +222,21 @@ depuis la racine du dépôt :
 ```bash
 bash firmware/tests/run_tests.sh
 ```
+
+## Grille des yeux
+
+Le bouton **Grille** de la barre du haut ouvre une grille plein écran de
+15 colonnes × 12 lignes (180 yeux). Un appui sur un œil envoie `MOVE` en X puis
+en Y (le second après `EV,DONE` du premier) pour amener l'œil, de façon
+approximative, sous la caméra. Orange = déplacement en cours, bleu = dernier
+œil atteint ; STOP annule la suite.
+
+- Positions reprises du code d'origine (`pi/grille.py`) : premier œil à
+  X 1,28 / Y −8,75 mm, pas de 8,9565 mm en X et 7,133 mm en Y, rotation de
+  0,00206 rad. Sans les corrections de calibration ni la cartographie œil par œil.
+- `CAMERA_OFFSET_MM` (0, 0 par défaut) : décalage poinçon → caméra, **à mesurer**
+  sur la machine.
+- Prise d'origine obligatoire ; Y descend jusqu'à −9,5 mm (`AXIS_MIN_UM` du firmware).
 
 ## Détection des yeux
 

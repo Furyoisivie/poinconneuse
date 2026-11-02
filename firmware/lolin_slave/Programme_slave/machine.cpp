@@ -230,7 +230,7 @@ static void executeJog(char** fields, size_t count, char* reply, size_t replySiz
   }
   // Nouveau jog (ou changement de direction).
   long position = motionPosition(axis);
-  long limit = dir > 0 ? AXIS_MAX_UM[axis] : 0;
+  long limit = dir > 0 ? AXIS_MAX_UM[axis] : AXIS_MIN_UM[axis];
   bool towardSwitch = dir < 0 ? hwLimitMin(axis) : hwLimitMax(axis);
   bool atSoftLimit = homed && (dir > 0 ? position >= limit : position <= limit);
   if (towardSwitch || atSoftLimit) {
@@ -280,7 +280,7 @@ static void executeMove(uint8_t seq, char** fields, size_t count, char* reply, s
     return;
   }
   long target = motionPosition(axis) + dir * um;
-  if (target < 0 || target > AXIS_MAX_UM[axis]) {
+  if (target < AXIS_MIN_UM[axis] || target > AXIS_MAX_UM[axis]) {
     snprintf(reply, replySize, "NAK,LIMIT");
     return;
   }

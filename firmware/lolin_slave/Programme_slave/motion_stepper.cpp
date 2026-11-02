@@ -104,7 +104,7 @@ void motionBegin(int axis, int dir, long speed, bool hasTarget, long target,
   digitalWrite(STEPPER_EN_PIN, LOW);
 
   long overshoot = target - BACKLASH_UM[axis];
-  if (overshoot < 0) overshoot = 0;  // pas de depassement sous l'origine
+  if (overshoot < AXIS_MIN_UM[axis]) overshoot = AXIS_MIN_UM[axis];  // reste dans la course
   if (backlash && hasTarget && dir < 0 && overshoot < target) {
     returnPending = true;
     returnTargetUm = target;

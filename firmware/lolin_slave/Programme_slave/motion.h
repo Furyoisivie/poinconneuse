@@ -18,7 +18,7 @@ void motionInit();
 
 // Demarre un axe (dir = +1 / -1) et active les drivers. Sans cible, il
 // tourne jusqu'a motionHalt(). backlash : vers le moins, depasse la cible de
-// BACKLASH_UM puis revient dessus (sans descendre sous 0).
+// BACKLASH_UM puis revient dessus (sans sortir de AXIS_MIN_UM).
 void motionBegin(int axis, int dir, long speed, bool hasTarget, long target,
                  bool backlash = false);
 

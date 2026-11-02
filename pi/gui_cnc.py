@@ -3,10 +3,12 @@ import queue
 import subprocess
 import socket
 import threading
+import tkinter as tk
 import customtkinter as ctk
 import cv2
 from PIL import Image, ImageDraw
 
+import grille
 import slave_link
 import vision
 
@@ -272,6 +274,14 @@ class CNCInterface(ctk.CTk):
         self._wifi_thread = None
         self._wifi_result = None
         self._power_dialog = None
+        # Grille des yeux : fenêtre plein écran et MOVE restants vers l'œil visé.
+        self._grid_win = None
+        self._grid_buttons = {}
+        self._grid_status = None
+        self._grid_moves = []
+        self._grid_expected = None    # nom du MOVE de la grille en cours
+        self._grid_target = None      # (colonne, ligne) visé
+        self._grid_current = None     # dernier œil atteint
 
         self.icons = {
             "gear": make_icon("gear", 22),
@@ -385,6 +395,14 @@ class CNCInterface(ctk.CTk):
             corner_radius=8, command=self.show_qr_code
         )
         self.btn_qr.pack(side="right", padx=4, pady=7)
+
+        # Grille des yeux plein écran : un bouton par œil.
+        self.btn_grid = ctk.CTkButton(
+            bar, text="Grille", width=70, height=38, font=(FONT, 14, "bold"),
+            fg_color=FIELD, hover_color=FIELD_HOVER, text_color=TEXT,
+            corner_radius=8, command=self.open_grid_window
+        )
+        self.btn_grid.pack(side="right", padx=4, pady=7)
 
     def build_controls_panel(self):
         panel = self.card(self)
@@ -590,6 +608,7 @@ class CNCInterface(ctk.CTk):
             return
         self._closing = True
 
+        self.close_grid_window()
         for job in (self._camera_job, self._uart_job, self._power_press_job):
             if job is not None:
                 try:
@@ -680,6 +699,7 @@ class CNCInterface(ctk.CTk):
         else:
             self.uart_status_label.configure(text="●  Liaison perdue", text_color=DANGER)
             if previous is not False:
+                self.cancel_grid_moves("liaison perdue")
                 # Le slave coupe lui-même le jog quand il ne reçoit plus
                 # rien : on oublie le jog actif pour rester cohérent avec lui.
                 if self._active_jog is not None:
@@ -713,6 +733,8 @@ class CNCInterface(ctk.CTk):
             if name.startswith("JOG "):
                 # Le jog refusé n'est plus renvoyé : le bouton redevient libre.
                 self._active_jog = None
+            if name == self._grid_expected:
+                self.cancel_grid_moves(f"refusé : {reason}")
             self.log_event(f"REFUSÉ : {name} — {reason}")
 
     def on_motion_done(self, name, ok, detail):
@@ -720,6 +742,14 @@ class CNCInterface(ctk.CTk):
             self.log_event(f"{name} terminé")
         else:
             self.log_event(f"ATTENTION : {name} interrompu ({detail})")
+        if name == self._grid_expected:
+            self._grid_expected = None
+            if not ok:
+                self.cancel_grid_moves(f"interrompu ({detail})")
+            elif self._grid_moves:
+                self.send_next_grid_move()
+            else:
+                self.grid_target_reached()
 
     def on_slave_status(self, state, jog, homed, fault):
         # Seuls les défauts sont journalisés ; le reste est dans le voyant.
@@ -1116,6 +1146,139 @@ class CNCInterface(ctk.CTk):
             fg_color=FIELD, hover_color=FIELD_HOVER, corner_radius=10, command=close
         ).pack(side="bottom", fill="x", padx=20, pady=12)
 
+    # --- GRILLE DES YEUX ---
+    # Un bouton par œil (grille.py) : un appui envoie MOVE X puis MOVE Y,
+    # le second après la fin du premier (EV,DONE). Position approximative.
+    def open_grid_window(self):
+        if self._grid_win is not None and self._grid_win.winfo_exists():
+            self._grid_win.lift()
+            return
+        self.stop_current_jog()
+
+        win = ctk.CTkToplevel(self)
+        self._grid_win = win
+        win.overrideredirect(True)
+        win.configure(fg_color=BG)
+        win.attributes("-topmost", True)
+        sw = self.winfo_screenwidth()
+        sh = self.winfo_screenheight()
+        win.geometry(f"{sw}x{sh}+0+0")
+
+        head = ctk.CTkFrame(win, fg_color=CARD, corner_radius=0, height=46)
+        head.pack(fill="x")
+        ctk.CTkLabel(
+            head, text="Grille des yeux", font=(FONT, 15, "bold"), text_color=TEXT
+        ).pack(side="left", padx=(12, 8), pady=4)
+        ctk.CTkButton(
+            head, text="Fermer", width=80, height=36, font=(FONT, 13, "bold"),
+            fg_color=FIELD, hover_color=FIELD_HOVER, corner_radius=8,
+            command=self.close_grid_window
+        ).pack(side="right", padx=(4, 8), pady=4)
+        ctk.CTkButton(
+            head, text="  STOP", image=self.icons["stop"], compound="left",
+            width=90, height=36, font=(FONT, 13, "bold"), corner_radius=8,
+            fg_color=DANGER, hover_color=DANGER_HOVER, text_color="#FFFFFF",
+            command=self.stop_machine
+        ).pack(side="right", padx=4, pady=4)
+        self._grid_status = ctk.CTkLabel(
+            head, text="Choisir un œil", font=(FONT, 12), text_color=MUTED
+        )
+        self._grid_status.pack(side="left", padx=8)
+
+        # Boutons tkinter simples : 180 CTkButton seraient lents à créer sur la Pi.
+        body = tk.Frame(win, bg=BG)
+        body.pack(fill="both", expand=True, padx=4, pady=4)
+        header_opts = {"bg": BG, "fg": MUTED, "font": (FONT, 9, "bold")}
+        for col in range(grille.NB_COLONNES):
+            body.grid_columnconfigure(col + 1, weight=1, uniform="col")
+            tk.Label(body, text=str(col + 1), **header_opts).grid(row=0, column=col + 1)
+        self._grid_buttons = {}
+        for lig in range(grille.NB_LIGNES):
+            body.grid_rowconfigure(lig + 1, weight=1, uniform="row")
+            tk.Label(body, text=str(lig + 1), width=2, **header_opts).grid(row=lig + 1, column=0)
+            for col in range(grille.NB_COLONNES):
+                btn = tk.Button(
+                    body, text="", relief="flat", bd=0, highlightthickness=0,
+                    bg=FIELD, activebackground=FIELD_HOVER,
+                    command=lambda c=col, l=lig: self.grid_go(c, l)
+                )
+                btn.grid(row=lig + 1, column=col + 1, sticky="nsew", padx=1, pady=1)
+                self._grid_buttons[(col, lig)] = btn
+        self.refresh_grid_colors()
+
+    def close_grid_window(self):
+        win = self._grid_win
+        self._grid_win = None
+        self._grid_buttons = {}
+        self._grid_status = None
+        if win is not None and win.winfo_exists():
+            win.destroy()
+
+    def set_grid_status(self, text, color=MUTED):
+        if self._grid_status is not None:
+            self._grid_status.configure(text=text, text_color=color)
+
+    def refresh_grid_colors(self):
+        for key, btn in self._grid_buttons.items():
+            if key == self._grid_target and self._grid_expected is not None:
+                color = ORANGE
+            elif key == self._grid_current:
+                color = ACCENT
+            else:
+                color = FIELD
+            btn.configure(bg=color)
+
+    def grid_go(self, colonne, ligne):
+        name = f"œil C{colonne + 1} L{ligne + 1}"
+        link = self.link
+        if self._grid_expected is not None:
+            self.set_grid_status("Déplacement en cours, attendre ou STOP", WARN)
+            return
+        if not self.uart_online:
+            self.set_grid_status("Liaison avec le slave absente", DANGER)
+            return
+        if link.remote_homed is not True or link.remote_pos_um is None:
+            self.set_grid_status("Prise d'origine (HOME) à faire d'abord", DANGER)
+            return
+        if link.remote_state != "IDLE":
+            state = SLAVE_STATE_LABELS.get(link.remote_state, link.remote_state)
+            self.set_grid_status(f"Slave occupé : {state}", WARN)
+            return
+
+        self.stop_current_jog()
+        x, y = grille.position_oeil_mm(colonne, ligne)
+        moves = grille.deplacements(link.remote_pos_um, (x, y))
+        self._grid_target = (colonne, ligne)
+        if not moves:
+            self.grid_target_reached()
+            return
+        self._grid_moves = moves
+        self.log_event(f"Grille : {name} (X {x:.3f}  Y {y:.3f} mm)")
+        self.set_grid_status(f"Vers {name} : X {x:.3f}  Y {y:.3f} mm", WARN)
+        self.send_next_grid_move()
+
+    def send_next_grid_move(self):
+        direction, micrometers = self._grid_moves.pop(0)
+        self._grid_expected = f"MOVE {direction} {micrometers} µm"
+        self.link.move(direction, micrometers)
+        self.refresh_grid_colors()
+
+    def grid_target_reached(self):
+        self._grid_current = self._grid_target
+        col, lig = self._grid_target
+        self.set_grid_status(f"Œil C{col + 1} L{lig + 1} sous la caméra", OK)
+        self.refresh_grid_colors()
+
+    def cancel_grid_moves(self, reason):
+        if self._grid_expected is None and not self._grid_moves:
+            return
+        self._grid_moves = []
+        self._grid_expected = None
+        self._grid_current = None  # position intermédiaire
+        self.log_event(f"Grille : déplacement annulé ({reason})")
+        self.set_grid_status(f"Déplacement annulé : {reason}", DANGER)
+        self.refresh_grid_colors()
+
     def home_machine(self):
         self.stop_current_jog()
         fault = self.link.remote_fault
@@ -1131,6 +1294,7 @@ class CNCInterface(ctk.CTk):
         # Prioritaire : passe devant toute autre commande et est renvoyé
         # jusqu'à confirmation (voir slave_link.SlaveLink.stop).
         self._active_jog = None
+        self.cancel_grid_moves("STOP")
         self.link.stop()
         self.log_event("STOP envoyé")
 

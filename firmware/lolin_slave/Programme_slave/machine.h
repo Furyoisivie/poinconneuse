@@ -35,7 +35,7 @@
 // SECURITE :
 //   - Un seul mouvement a la fois : JOG/MOVE/HOME refuses (BUSY) pendant un autre.
 //   - MOVE refuse tant que la prise d'origine n'est pas faite (NOHOME).
-//   - Origine faite : MOVE et JOG limites a la course utile (0..AXIS_MAX_UM).
+//   - Origine faite : MOVE et JOG limites a la course utile (AXIS_MIN_UM..AXIS_MAX_UM).
 //   - MOVE vers le moins : rattrapage de jeu (depassement de BACKLASH_UM).
 //   - Defaut (sauf LINK) : drivers coupes, nouvelle origine necessaire.
 //   - Jog "homme mort" : sans JOG recu pendant JOG_TIMEOUT_MS, l'axe s'arrete.

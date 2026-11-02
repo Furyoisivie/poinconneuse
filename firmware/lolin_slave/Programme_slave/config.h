@@ -42,8 +42,11 @@ const unsigned long DEDUP_WINDOW_MS = 2000;         // memoire des seq deja trai
 // ---- Axes ----
 const int AXIS_COUNT = 2;                           // 0 = X, 1 = Y
 const long MAX_MOVE_UM = 1000000L;                  // 1 m par MOVE
-// Course utile de chaque axe apres prise d'origine, en um. Pas de fin de
-// course maxi sur la machine : A VERIFIER sur la mecanique avant usage.
+// Course utile de chaque axe apres prise d'origine, en um (AXIS_MIN_UM ..
+// AXIS_MAX_UM). Y descend sous 0 : 1re ligne de la grille a -8,75 mm, capteur
+// relache a -10 mm. Pas de fin de course maxi sur la machine : A VERIFIER sur
+// la mecanique avant usage.
+const long AXIS_MIN_UM[AXIS_COUNT] = {0L, -9500L};
 const long AXIS_MAX_UM[AXIS_COUNT] = {150000L, 80000L};
 // Vitesses en um/s. 2 500 um/s = 2 000 pas/s : maxi du code de reference
 // (demi-periode de 250 us).
