@@ -336,6 +336,13 @@ void machineExecute(uint8_t seq, char** fields, size_t count, char* reply, size_
       faultCode = FAULT_NONE;
     }
     snprintf(reply, replySize, "ACK");
+  } else if (strcmp(cmd, "UNHOME") == 0) {
+    // Arret ou redemarrage de la Pi : l'origine ne doit pas survivre a
+    // l'interface (axes deplacables a la main une fois les drivers coupes).
+    abortMotion();
+    homed = false;
+    motionDisable();
+    snprintf(reply, replySize, "ACK");
   } else if (strcmp(cmd, "JOG") == 0) {
     executeJog(fields, count, reply, replySize);
   } else if (strcmp(cmd, "MOVE") == 0) {

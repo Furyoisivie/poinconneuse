@@ -11,6 +11,8 @@
 //   MOVE,<dir>,<um>            ACK | NAK,<RANGE|BUSY|FAULT|NOHOME|LIMIT>
 //   HOME                       ACK | NAK,<BUSY|FAULT>
 //   RESET                      ACK | NAK,ESTOP      acquitte un defaut
+//   UNHOME                     ACK                  arret, origine effacee, drivers
+//                                                   coupes (arret / redemarrage de la Pi)
 //   erreur                     NAK,<CRC|FMT|ARG|UNK|LEN>
 //
 //   ACK d'un MOVE/HOME = commande acceptee, le mouvement commence.

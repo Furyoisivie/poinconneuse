@@ -135,6 +135,18 @@ int main() {
   CHECK(runUntil("EV,DONE,11", 10));
   Serial.out.clear();
 
+  printf("UNHOME (arret / redemarrage de la Pi)\n");
+  CHECK(enabled);
+  CHECK(cmd(12, "UNHOME") == "ACK");
+  CHECK(!enabled);
+  status();
+  CHECK(cmd(13, "MOVE,X+,1000") == "NAK,NOHOME");
+  CHECK(cmd(14, "HOME") == "ACK");
+  CHECK(runUntil("EV,DONE,14", 200));
+  CHECK(cmd(15, "MOVE,X+,19000") == "ACK");  // retour a X = 24 mm pour la suite
+  CHECK(runUntil("EV,DONE,15", 20));
+  Serial.out.clear();
+
   printf("Fin de course touche en MOVING -> FAULT LIMIT, drivers coupes\n");
   // On decale le capteur sous l'axe : il s'actionne pendant le mouvement.
   phys[0] = 100;

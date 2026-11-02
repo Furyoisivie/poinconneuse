@@ -1453,6 +1453,15 @@ class CNCInterface(ctk.CTk):
             except Exception:
                 pass
 
+        # L'origine ne doit pas survivre à l'interface : au redémarrage, une
+        # nouvelle prise d'origine sera exigée (UNHOME, drivers coupés).
+        self.stop_current_jog()
+        self.cancel_grid_moves("arrêt de la machine")
+        if self.link.forget_home():
+            self.log_event("Origine du slave effacée")
+        else:
+            self.log_event("ATTENTION : effacement de l'origine non confirmé par le slave")
+
         if action == "reboot":
             command = ["/usr/bin/sudo", "-n", "/sbin/reboot"]
             label = "redémarrage"

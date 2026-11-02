@@ -82,6 +82,7 @@ dans le firmware, à incrémenter des deux côtés à chaque changement incompat
 | `MOVE,<dir>,<µm>` | `ACK` / `NAK,<RANGE\|BUSY\|FAULT\|NOHOME\|LIMIT>` | Déplacement relatif, en micromètres entiers |
 | `HOME` | `ACK` / `NAK,<BUSY\|FAULT>` | Prise d'origine (X puis Y) |
 | `RESET` | `ACK` / `NAK,ESTOP` | Acquittement d'un défaut |
+| `UNHOME` (boutons Redémarrer / Éteindre de l'écran) | `ACK` | Arrêt, origine effacée, drivers coupés : nouvelle prise d'origine obligatoire |
 | trame invalide | `NAK,<CRC\|FMT\|ARG\|UNK\|LEN>` | |
 
 L'`ACK` d'un `MOVE`/`HOME` veut dire « mouvement commencé » ; la fin est
