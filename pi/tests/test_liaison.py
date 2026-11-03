@@ -288,6 +288,11 @@ class SlaveSim(threading.Thread):
             if self.version is None:
                 return ("NAK", "UNK")
             return ("ACK", self.version, "sim")
+        if f.cmd == "UNHOME":
+            self.abort()
+            self.homed = False
+            self.executed.append("UNHOME")
+            return ("ACK",)
         if f.cmd == "RESET":
             if self.state == "FAULT":
                 if self.estop:
@@ -508,6 +513,28 @@ class LinkTest(LinkTestBase):
         self.assertLess(time.monotonic() - t0, 0.2)
         self.assertIsNone(self.slave.jog)
         self.assertIsNotNone(self.log.wait(lambda e: e[:3] == ("result", "STOP", True), 0.3))
+
+    def test_origine_effacee_avant_arret_de_la_pi(self):
+        self.home()
+        lost = {"n": 0}
+
+        def drop_first_unhome(line):
+            if b",UNHOME*" in line and lost["n"] < 1:
+                lost["n"] += 1
+                return True
+            return False
+
+        self.slave.drop_cmd = drop_first_unhome
+        self.assertTrue(self.link.forget_home())
+        self.assertEqual(self.slave.executed.count("UNHOME"), 1)
+        self.assertFalse(self.slave.homed)
+        self.assertTrue(wait_for(lambda: self.link.remote_homed is False, 0.3))
+
+    def test_origine_effacee_sans_reponse(self):
+        self.slave.drop_reply = lambda cmd, seq: cmd == "UNHOME"
+        t0 = time.monotonic()
+        self.assertFalse(self.link.forget_home(timeout=0.3))
+        self.assertLess(time.monotonic() - t0, 0.5)
 
     def test_stop_jamais_confirme_signale(self):
         self.slave.drop_reply = lambda cmd, seq: cmd == "STOP"

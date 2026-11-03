@@ -3,10 +3,14 @@ import queue
 import subprocess
 import socket
 import threading
+import time
+import tkinter as tk
 import customtkinter as ctk
 import cv2
 from PIL import Image, ImageDraw
 
+import calibration
+import grille
 import slave_link
 import vision
 
@@ -272,6 +276,29 @@ class CNCInterface(ctk.CTk):
         self._wifi_thread = None
         self._wifi_result = None
         self._power_dialog = None
+        # Grille des yeux : fenêtre plein écran et MOVE restants vers l'œil visé.
+        self._grid_win = None
+        self._grid_canvas = None
+        self._grid_buttons = {}       # (colonne, ligne) -> (cercle, centre) du canevas
+        self._grid_centers_px = {}
+        self._grid_pitch_px = (0, 0)
+        self._grid_status = None
+        # Suite de MOVE automatiques (grille, calibration) : chaque MOVE part
+        # après EV,DONE du précédent ; un seul propriétaire à la fois.
+        self._seq_moves = []
+        self._seq_expected = None     # nom du MOVE en cours
+        self._seq_owner = None        # "grid" ou "calib"
+        self._seq_on_done = None
+        self._seq_on_fail = None
+        # Calibration automatique caméra -> œil -> poinçon (calibration.py).
+        self.current_punch = "2.5"
+        self._calib = None
+        self._calib_notes = 0         # lignes du journal de calibration déjà affichées
+        self._calib_wait = None       # (image mini, instant mini) avant la mesure
+        self._calib_deadline = 0.0
+        self._calib_ready = None
+        self._grid_target = None      # (colonne, ligne) visé
+        self._grid_current = None     # dernier œil atteint
 
         self.icons = {
             "gear": make_icon("gear", 22),
@@ -386,6 +413,14 @@ class CNCInterface(ctk.CTk):
         )
         self.btn_qr.pack(side="right", padx=4, pady=7)
 
+        # Grille des yeux plein écran : un bouton par œil.
+        self.btn_grid = ctk.CTkButton(
+            bar, text="Grille", width=70, height=38, font=(FONT, 14, "bold"),
+            fg_color=FIELD, hover_color=FIELD_HOVER, text_color=TEXT,
+            corner_radius=8, command=self.open_grid_window
+        )
+        self.btn_grid.pack(side="right", padx=4, pady=7)
+
     def build_controls_panel(self):
         panel = self.card(self)
         panel.grid(row=1, column=0, sticky="nsew", padx=(10, 5), pady=(0, 10))
@@ -394,19 +429,26 @@ class CNCInterface(ctk.CTk):
         # --- SÉLECTEUR DE MODE ---
         track = ctk.CTkFrame(panel, fg_color=TRACK, corner_radius=10)
         track.pack(fill="x", padx=12, pady=(12, 4))
-        track.grid_columnconfigure((0, 1), weight=1)
+        track.grid_columnconfigure((0, 1, 2), weight=1, uniform="mode")
 
         self.btn_jog = ctk.CTkButton(
-            track, text="Jog continu", font=(FONT, 13, "bold"), height=34,
+            track, text="Jog continu", font=(FONT, 12, "bold"), height=34,
             corner_radius=8, command=self.set_jog_mode
         )
         self.btn_jog.grid(row=0, column=0, sticky="ew", padx=(4, 2), pady=4)
 
         self.btn_pas = ctk.CTkButton(
-            track, text="Pas à pas", font=(FONT, 13, "bold"), height=34,
+            track, text="Pas à pas", font=(FONT, 12, "bold"), height=34,
             corner_radius=8, command=self.set_pas_mode
         )
-        self.btn_pas.grid(row=0, column=1, sticky="ew", padx=(2, 4), pady=4)
+        self.btn_pas.grid(row=0, column=1, sticky="ew", padx=2, pady=4)
+
+        # Chaque appui passe à l'œil voisin de la grille (grille.py).
+        self.btn_oeil = ctk.CTkButton(
+            track, text="Décalage œil", font=(FONT, 12, "bold"), height=34,
+            corner_radius=8, command=self.set_oeil_mode
+        )
+        self.btn_oeil.grid(row=0, column=2, sticky="ew", padx=(2, 4), pady=4)
 
         self.lbl_dep = ctk.CTkLabel(panel, text="", font=(FONT, 11), text_color=MUTED)
         self.lbl_dep.pack(pady=(0, 0))
@@ -464,6 +506,7 @@ class CNCInterface(ctk.CTk):
         # Toujours visible pour une mise en page stable ; grisé en mode jog.
         step_row = ctk.CTkFrame(panel, fg_color="transparent")
         step_row.pack(fill="x", padx=12, pady=(4, 6))
+        self.step_row = step_row
         self.lbl_step = ctk.CTkLabel(
             step_row, text="Avance", font=(FONT, 12, "bold"), text_color=MUTED
         )
@@ -486,6 +529,7 @@ class CNCInterface(ctk.CTk):
         # --- ACTIONS MACHINE ---
         actions = ctk.CTkFrame(panel, fg_color="transparent")
         actions.pack(fill="x", padx=12, pady=(2, 12))
+        self.actions_row = actions
         actions.grid_columnconfigure((0, 1), weight=1)
 
         self.btn_home = ctk.CTkButton(
@@ -503,6 +547,31 @@ class CNCInterface(ctk.CTk):
             command=self.stop_machine
         )
         self.btn_stop.grid(row=0, column=1, sticky="ew", padx=(5, 0))
+
+        # --- DÉCALAGE ŒIL : poinçon et calibration automatique ---
+        # Remplace la ligne « Avance » dans ce mode (voir show_mode_row).
+        self.eye_row = ctk.CTkFrame(panel, fg_color="transparent")
+        top = ctk.CTkFrame(self.eye_row, fg_color="transparent")
+        top.pack(fill="x")
+        self.punch_selector = ctk.CTkSegmentedButton(
+            top, values=list(grille.PUNCH_LABELS.values()), command=self.select_punch,
+            font=(FONT, 12, "bold"), height=32,
+            selected_color=ORANGE, selected_hover_color=ORANGE_HOVER
+        )
+        self.punch_selector.set(grille.PUNCH_LABELS[self.current_punch])
+        self.punch_selector.pack(side="left", fill="x", expand=True)
+        self.btn_calib = ctk.CTkButton(
+            top, text="Calibration Auto", width=130, height=32, font=(FONT, 12, "bold"),
+            fg_color=ACCENT, hover_color=ACCENT_HOVER, state="disabled",
+            command=self.start_calibration
+        )
+        self.btn_calib.pack(side="right", padx=(6, 0))
+        # Une ligne de résultat (détail complet dans l'historique) ; l'état
+        # « prêt / indisponible » s'affiche sous les boutons de mode (lbl_dep).
+        self.calib_status = ctk.CTkLabel(
+            self.eye_row, text="", font=(FONT, 10), text_color=MUTED, anchor="w", height=16
+        )
+        self.calib_status.pack(fill="x")
 
     def build_right_panel(self):
         self.right_panel = ctk.CTkFrame(self, fg_color="transparent")
@@ -590,6 +659,7 @@ class CNCInterface(ctk.CTk):
             return
         self._closing = True
 
+        self.close_grid_window()
         for job in (self._camera_job, self._uart_job, self._power_press_job):
             if job is not None:
                 try:
@@ -680,6 +750,7 @@ class CNCInterface(ctk.CTk):
         else:
             self.uart_status_label.configure(text="●  Liaison perdue", text_color=DANGER)
             if previous is not False:
+                self.cancel_auto_moves("liaison perdue")
                 # Le slave coupe lui-même le jog quand il ne reçoit plus
                 # rien : on oublie le jog actif pour rester cohérent avec lui.
                 if self._active_jog is not None:
@@ -713,6 +784,8 @@ class CNCInterface(ctk.CTk):
             if name.startswith("JOG "):
                 # Le jog refusé n'est plus renvoyé : le bouton redevient libre.
                 self._active_jog = None
+            if name == self._seq_expected:
+                self.fail_moves(f"refusé : {reason}")
             self.log_event(f"REFUSÉ : {name} — {reason}")
 
     def on_motion_done(self, name, ok, detail):
@@ -720,6 +793,14 @@ class CNCInterface(ctk.CTk):
             self.log_event(f"{name} terminé")
         else:
             self.log_event(f"ATTENTION : {name} interrompu ({detail})")
+        if name == self._seq_expected:
+            self._seq_expected = None
+            if not ok:
+                self.fail_moves(f"interrompu ({detail})")
+            elif self._seq_moves:
+                self.send_next_move()
+            else:
+                self.finish_moves()
 
     def on_slave_status(self, state, jog, homed, fault):
         # Seuls les défauts sont journalisés ; le reste est dans le voyant.
@@ -794,14 +875,19 @@ class CNCInterface(ctk.CTk):
                 self.sync_vision_controls(values)
         if self.detection_var.get() != self.camera.detection_enabled:
             self.detection_var.set(self.camera.detection_enabled)
+        if self.current_mode == "oeil":
+            self.update_calib_controls()
 
         self.schedule_camera(50)
 
     def update_camera_demand(self):
         """La capture ne tourne que si l'image est affichée quelque part
         (écran ou fenêtre de réglages) ou regardée depuis le web."""
+        if getattr(self, "camera", None) is None:
+            return  # appel pendant la construction de l'écran
         vision_open = self._vision_win is not None and self._vision_win.winfo_exists()
-        self.camera.gui_active = self.show_camera_var.get() or vision_open
+        self.camera.gui_active = (self.show_camera_var.get() or vision_open
+                                  or self.current_mode == "oeil" or self._calib is not None)
 
     def on_detection_toggle(self):
         self.camera.detection_enabled = self.detection_var.get()
@@ -1116,8 +1202,402 @@ class CNCInterface(ctk.CTk):
             fg_color=FIELD, hover_color=FIELD_HOVER, corner_radius=10, command=close
         ).pack(side="bottom", fill="x", padx=20, pady=12)
 
+    # --- GRILLE DES YEUX ---
+    # Un bouton par œil (grille.py) : un appui envoie MOVE X puis MOVE Y,
+    # le second après la fin du premier (EV,DONE). Position approximative.
+    def open_grid_window(self):
+        if self._grid_win is not None and self._grid_win.winfo_exists():
+            self._grid_win.lift()
+            return
+        self.stop_current_jog()
+
+        win = ctk.CTkToplevel(self)
+        self._grid_win = win
+        win.overrideredirect(True)
+        win.configure(fg_color=BG)
+        win.attributes("-topmost", True)
+        sw = self.winfo_screenwidth()
+        sh = self.winfo_screenheight()
+        win.geometry(f"{sw}x{sh}+0+0")
+
+        head = ctk.CTkFrame(win, fg_color=CARD, corner_radius=0, height=46)
+        head.pack(fill="x")
+        ctk.CTkLabel(
+            head, text="Grille des yeux", font=(FONT, 15, "bold"), text_color=TEXT
+        ).pack(side="left", padx=(12, 8), pady=4)
+        ctk.CTkButton(
+            head, text="Fermer", width=80, height=36, font=(FONT, 13, "bold"),
+            fg_color=FIELD, hover_color=FIELD_HOVER, corner_radius=8,
+            command=self.close_grid_window
+        ).pack(side="right", padx=(4, 8), pady=4)
+        ctk.CTkButton(
+            head, text="  STOP", image=self.icons["stop"], compound="left",
+            width=90, height=36, font=(FONT, 13, "bold"), corner_radius=8,
+            fg_color=DANGER, hover_color=DANGER_HOVER, text_color="#FFFFFF",
+            command=self.stop_machine
+        ).pack(side="right", padx=4, pady=4)
+        self._grid_status = ctk.CTkLabel(
+            head, text="Choisir un œil", font=(FONT, 12), text_color=MUTED
+        )
+        self._grid_status.pack(side="left", padx=8)
+
+        # Yeux dessinés sur un canevas, à leurs positions réelles étirées à
+        # l'écran ; plus léger que 180 boutons sur la Pi.
+        self._grid_canvas = tk.Canvas(win, bg=BG, highlightthickness=0, bd=0)
+        self._grid_canvas.pack(fill="both", expand=True)
+        self._grid_canvas.bind("<Configure>", lambda event: self.draw_grid_eyes())
+        self._grid_canvas.bind("<Button-1>", self.on_grid_touch)
+
+    def draw_grid_eyes(self):
+        """Dessine les 180 yeux à l'échelle du canevas. Comme sur la machine,
+        l'origine (œil 1,1) est en bas à gauche : Y croît vers le haut."""
+        canvas = self._grid_canvas
+        width, height = canvas.winfo_width(), canvas.winfo_height()
+        if width < 50 or height < 50:
+            return
+        canvas.delete("all")
+        centers = {
+            (col, lig): grille.position_oeil_mm(col, lig)
+            for col in range(grille.NB_COLONNES) for lig in range(grille.NB_LIGNES)
+        }
+        xs = [x for x, _ in centers.values()]
+        ys = [y for _, y in centers.values()]
+        margin = 0.6  # en pas de grille, autour des yeux extrêmes
+        left, bottom = 22, 18  # place des numéros de ligne / colonne
+        span_x = max(xs) - min(xs) + 2 * margin * grille.PAS_X_MM
+        span_y = max(ys) - min(ys) + 2 * margin * grille.PAS_Y_MM
+        # Échelles X et Y séparées : la grille occupe tout l'écran.
+        scale_x = (width - left - 4) / span_x
+        scale_y = (height - bottom - 4) / span_y
+        x0 = left - (min(xs) - margin * grille.PAS_X_MM) * scale_x
+        y_top = max(ys) + margin * grille.PAS_Y_MM  # Y machine au bord haut
+        radius = 0.42 * min(grille.PAS_X_MM * scale_x, grille.PAS_Y_MM * scale_y)
+
+        self._grid_buttons = {}
+        self._grid_centers_px = {}
+        for (col, lig), (x, y) in centers.items():
+            cx, cy = x0 + x * scale_x, 4 + (y_top - y) * scale_y
+            self._grid_centers_px[(col, lig)] = (cx, cy)
+            ring = canvas.create_oval(cx - radius, cy - radius, cx + radius, cy + radius,
+                                      fill=FIELD, outline=DIM, width=2)
+            pupil = canvas.create_oval(cx - radius * 0.38, cy - radius * 0.38,
+                                       cx + radius * 0.38, cy + radius * 0.38,
+                                       fill=DIM, outline="")
+            self._grid_buttons[(col, lig)] = (ring, pupil)
+            if lig == 0:
+                canvas.create_text(cx, height - bottom / 2, text=str(col + 1), fill=MUTED,
+                                   font=(FONT, 9, "bold"))
+            if col == 0:
+                canvas.create_text(left / 2, cy, text=str(lig + 1), fill=MUTED,
+                                   font=(FONT, 9, "bold"))
+        self._grid_pitch_px = (grille.PAS_X_MM * scale_x, grille.PAS_Y_MM * scale_y)
+        self.refresh_grid_colors()
+
+    def on_grid_touch(self, event):
+        """Œil le plus proche du toucher, à moins d'un demi-pas."""
+        best, best_d = None, None
+        for key, (cx, cy) in self._grid_centers_px.items():
+            d = (event.x - cx) ** 2 + (event.y - cy) ** 2
+            if best_d is None or d < best_d:
+                best, best_d = key, d
+        if best is None:
+            return
+        cx, cy = self._grid_centers_px[best]
+        px, py = self._grid_pitch_px
+        if abs(event.x - cx) <= px / 2 and abs(event.y - cy) <= py / 2:
+            self.grid_go(*best)
+
+    def close_grid_window(self):
+        win = self._grid_win
+        self._grid_win = None
+        self._grid_buttons = {}
+        self._grid_centers_px = {}
+        self._grid_canvas = None
+        self._grid_status = None
+        if win is not None and win.winfo_exists():
+            win.destroy()
+
+    def set_grid_status(self, text, color=MUTED):
+        if self._grid_status is not None:
+            self._grid_status.configure(text=text, text_color=color)
+
+    def refresh_grid_colors(self):
+        canvas = self._grid_canvas
+        for key, (ring, pupil) in self._grid_buttons.items():
+            if key == self._grid_target and self._seq_owner == "grid":
+                fill, outline, center = ORANGE, ORANGE_HOVER, "#FFFFFF"
+            elif key == self._grid_current:
+                fill, outline, center = ACCENT, ACCENT_HOVER, "#FFFFFF"
+            else:
+                fill, outline, center = FIELD, DIM, DIM
+            canvas.itemconfigure(ring, fill=fill, outline=outline)
+            canvas.itemconfigure(pupil, fill=center)
+
+    def grid_go(self, colonne, ligne):
+        name = f"œil C{colonne + 1} L{ligne + 1}"
+        link = self.link
+
+        def refuse(text, color):
+            # Grille fermée (mode « Décalage œil ») : le refus va dans l'historique.
+            self.set_grid_status(text, color)
+            if self._grid_win is None:
+                self.log_event(f"REFUSÉ : {name} — {text}")
+
+        if self._calib is not None:
+            refuse("Calibration automatique en cours", WARN)
+            return
+        if self.moves_busy():
+            refuse("Déplacement en cours, attendre ou STOP", WARN)
+            return
+        if not self.uart_online:
+            refuse("Liaison avec le slave absente", DANGER)
+            return
+        if link.remote_homed is not True or link.remote_pos_um is None:
+            refuse("Prise d'origine (HOME) à faire d'abord", DANGER)
+            return
+        if link.remote_state != "IDLE":
+            state = SLAVE_STATE_LABELS.get(link.remote_state, link.remote_state)
+            refuse(f"Slave occupé : {state}", WARN)
+            return
+
+        self.stop_current_jog()
+        x, y = grille.position_oeil_mm(colonne, ligne)
+        moves = grille.deplacements(link.remote_pos_um, (x, y))
+        self._grid_target = (colonne, ligne)
+        if not moves:
+            self.grid_target_reached()
+            return
+        self.log_event(f"Grille : {name} (X {x:.3f}  Y {y:.3f} mm)")
+        self.set_grid_status(f"Vers {name} : X {x:.3f}  Y {y:.3f} mm", WARN)
+        self.run_moves("grid", moves, self.grid_target_reached, self.grid_moves_failed)
+        self.refresh_grid_colors()
+
+    def grid_target_reached(self):
+        self._grid_current = self._grid_target
+        col, lig = self._grid_target
+        self.set_grid_status(f"Œil C{col + 1} L{lig + 1} sous la caméra", OK)
+        self.log_event(f"Grille : œil C{col + 1} L{lig + 1} atteint")
+        self.refresh_grid_colors()
+
+    def grid_moves_failed(self, reason):
+        self._grid_current = None  # position intermédiaire
+        self.log_event(f"Grille : déplacement annulé ({reason})")
+        self.set_grid_status(f"Déplacement annulé : {reason}", DANGER)
+        self.refresh_grid_colors()
+
+    # --- SUITE DE MOVE AUTOMATIQUES (grille, calibration) ---
+    # Réutilise slave_link.move() : un MOVE à la fois, le suivant après son
+    # EV,DONE ; refus, interruption, STOP ou perte de liaison -> on_fail.
+    def moves_busy(self):
+        return self._seq_owner is not None
+
+    def run_moves(self, owner, moves, on_done, on_fail):
+        self._seq_owner, self._seq_moves = owner, list(moves)
+        self._seq_on_done, self._seq_on_fail = on_done, on_fail
+        if self._seq_moves:
+            self.send_next_move()
+        else:
+            self.finish_moves()
+
+    def send_next_move(self):
+        direction, micrometers = self._seq_moves.pop(0)
+        self._seq_expected = f"MOVE {direction} {micrometers} µm"
+        self.link.move(direction, micrometers)
+
+    def finish_moves(self):
+        callback = self._seq_on_done
+        self._seq_owner = self._seq_expected = None
+        self._seq_moves = []
+        callback()
+
+    def fail_moves(self, reason):
+        if self._seq_owner is None:
+            return
+        callback = self._seq_on_fail
+        self._seq_owner = self._seq_expected = None
+        self._seq_moves = []
+        callback(reason)
+
+    def cancel_auto_moves(self, reason):
+        """Arrête la grille ou la calibration en cours (STOP, liaison perdue...)."""
+        if self._seq_owner is not None:
+            self.fail_moves(reason)
+        elif self._calib is not None:
+            self.calibration_failed(reason)
+
+    # --- CALIBRATION AUTOMATIQUE CAMÉRA -> ŒIL -> POINÇON ---
+    # Étapes calculées par calibration.AutoCalibration ; ici : MOVE (suite
+    # commune ci-dessus), attente d'une image prise après la fin des MOVE,
+    # mesure de l'œil par vision.detect_eyes. Rien ne bloque la boucle Tk.
+    CALIB_SETTLE_FRAMES = 3     # images à laisser passer après les MOVE
+    CALIB_SETTLE_S = 0.25
+    CALIB_TIMEOUT_S = 120
+
+    def calibration_blocker(self):
+        """(raison, None) si la calibration ne peut pas démarrer, sinon (None, œil)."""
+        link = self.link
+        if self._calib is not None:
+            return "calibration en cours", None
+        if not self.uart_online:
+            return "liaison avec le slave absente", None
+        if link.compatible is False:
+            return "firmware incompatible", None
+        if link.remote_homed is not True or link.remote_pos_um is None:
+            return "prise d'origine (HOME) à faire d'abord", None
+        if link.remote_state != "IDLE":
+            return f"slave occupé ({SLAVE_STATE_LABELS.get(link.remote_state, link.remote_state)})", None
+        if self.moves_busy() or self._active_jog is not None:
+            return "déplacement en cours", None
+        if not self.camera.running:
+            return "caméra indisponible", None
+        if not self.camera.detection_enabled:
+            return "détection des yeux désactivée (interrupteur Yeux)", None
+        snap = self.camera.snapshot()
+        eye, reason = calibration.eye_status(snap["eyes"], vision.get_params()["zone_outer_radius"])
+        if eye is None:
+            return reason, None
+        return None, eye
+
+    def update_calib_controls(self):
+        """Active « Calibration Auto » seulement si les conditions sont réunies."""
+        if self._calib is not None:
+            return
+        reason, eye = self.calibration_blocker()
+        ready = reason is None
+        if ready != self._calib_ready:
+            self._calib_ready = ready
+            self.btn_calib.configure(state="normal" if ready else "disabled")
+        if ready:
+            dx, dy = eye["offset"]
+            text, color = f"Prêt : 1 œil dans le cercle (écart {dx:+.0f} / {dy:+.0f} px)", OK
+        else:
+            text, color = f"Calibration indisponible : {reason}", MUTED
+        if self.lbl_dep.cget("text") != text:
+            self.lbl_dep.configure(text=text, text_color=color)
+
+    def set_calib_status(self, text, color=MUTED):
+        if len(text) > 72:
+            text = text[:71] + "…"  # texte complet dans l'historique
+        self.calib_status.configure(text=text, text_color=color)
+
+    def select_punch(self, label):
+        punch = next(k for k, v in grille.PUNCH_LABELS.items() if v == label)
+        if self._calib is not None:
+            # Le poinçon d'une calibration en cours ne change pas.
+            self.punch_selector.set(grille.PUNCH_LABELS[self.current_punch])
+            self.set_calib_status("Poinçon verrouillé pendant la calibration", WARN)
+            return
+        if punch != self.current_punch:
+            self.current_punch = punch
+            ox, oy = grille.PUNCH_OFFSETS_MM[punch]
+            self.log_event(f"{label} sélectionné (décalage caméra : X {ox:+g} mm, Y {oy:+g} mm)")
+
+    def start_calibration(self):
+        reason, eye = self.calibration_blocker()
+        if reason is not None:
+            self.set_calib_status(f"Calibration impossible : {reason}", DANGER)
+            return
+        self.stop_current_jog()
+        punch = self.current_punch
+        self._calib = calibration.AutoCalibration(punch, vision.get_params()["px_per_mm"])
+        self._calib_notes = 0
+        self._calib_deadline = time.monotonic() + self.CALIB_TIMEOUT_S
+        self._calib_ready = None
+        dx, dy = eye["offset"]
+        self.log_event(f"Calibration auto : démarrage, {grille.PUNCH_LABELS[punch]}, "
+                       f"œil à {dx:+.1f} / {dy:+.1f} px du centre")
+        self.btn_calib.configure(state="disabled", text="Calibration…")
+        self.lbl_dep.configure(text="Calibration en cours : STOP pour interrompre", text_color=WARN)
+        self.update_camera_demand()
+        self.handle_calib_action(self._calib.start(eye))
+        self.after(500, self.calibration_watchdog)
+
+    def handle_calib_action(self, action):
+        cal = self._calib
+        if cal is not None:
+            for note in cal.log[self._calib_notes:]:
+                self.log_event(f"Calibration auto : {note}")
+            self._calib_notes = len(cal.log)
+        kind = action[0]
+        if kind == "move":
+            moves, description = action[1], action[2]
+            detail = ", ".join(f"{d} {um} µm" for d, um in moves) or "aucun"
+            self.log_event(f"Calibration auto : {description} ({detail})")
+            self.set_calib_status(f"Calibration : {description}…", WARN)
+            self.run_moves("calib", moves, self.calibration_moves_done, self.calibration_failed)
+        elif kind == "done":
+            self.calibration_succeeded(action[1])
+        else:
+            self.calibration_failed(action[1])
+
+    def calibration_moves_done(self):
+        cal = self._calib
+        if cal is None:
+            return
+        if cal.phase == "offset":
+            # Poinçon en place : plus rien à mesurer.
+            self.handle_calib_action(cal.measure(None))
+            return
+        # Mesure sur une image prise après l'arrêt complet des axes.
+        min_id = self.camera.snapshot()["id"] + self.CALIB_SETTLE_FRAMES
+        self._calib_wait = (min_id, time.monotonic() + self.CALIB_SETTLE_S)
+        self.after(50, self.poll_calibration_frame)
+
+    def poll_calibration_frame(self):
+        if self._calib is None or self._calib_wait is None:
+            return
+        min_id, not_before = self._calib_wait
+        snap = self.camera.snapshot()
+        if snap["id"] < min_id or time.monotonic() < not_before:
+            self.after(50, self.poll_calibration_frame)
+            return
+        self._calib_wait = None
+        eye, reason = calibration.eye_status(snap["eyes"], vision.get_params()["zone_outer_radius"])
+        if eye is None:
+            self.calibration_failed(f"perte de détection : {reason}")
+            return
+        self.handle_calib_action(self._calib.measure(eye))
+
+    def calibration_watchdog(self):
+        if self._calib is None or self._closing:
+            return
+        if time.monotonic() > self._calib_deadline:
+            self.link.stop()
+            self.cancel_auto_moves(f"durée maximale dépassée ({self.CALIB_TIMEOUT_S} s), axes arrêtés")
+            return
+        self.after(500, self.calibration_watchdog)
+
+    def end_calibration(self):
+        self._calib = None
+        self._calib_wait = None
+        self._calib_ready = None
+        self.btn_calib.configure(text="Calibration Auto")
+        self.update_camera_demand()
+
+    def calibration_failed(self, reason):
+        if self._calib is None:
+            return
+        self.end_calibration()
+        self.log_event(f"Calibration auto : ÉCHEC — {reason}")
+        self.set_calib_status(f"Échec de la calibration : {reason}", DANGER)
+
+    def calibration_succeeded(self, summary):
+        self.end_calibration()
+        self._grid_current = None  # l'œil est maintenant sous le poinçon
+        ex, ey = summary["final_error_px"]
+        cx, cy = summary["center_um"]
+        ox, oy = summary["offset_um"]
+        text = (f"Calibration réussie : {summary['punch_label']} sur l'œil. "
+                f"Erreur finale {ex:+.2f} / {ey:+.2f} px ; centrage X {cx / 1000:+.3f} "
+                f"Y {cy / 1000:+.3f} mm ({summary['iterations']} itér.) ; "
+                f"décalage X {ox / 1000:+g} Y {oy / 1000:+g} mm")
+        self.log_event(f"Calibration auto : {text}")
+        self.set_calib_status(f"Réussie : {summary['punch_label']} sur l'œil, erreur "
+                              f"{ex:+.2f} / {ey:+.2f} px", OK)
+
     def home_machine(self):
         self.stop_current_jog()
+        self.cancel_auto_moves("HOME demandé")
         fault = self.link.remote_fault
         if self.link.remote_state == "FAULT" and fault not in (None, "LINK"):
             # Après un défaut, la position n'est plus fiable : HOME acquitte
@@ -1131,6 +1611,7 @@ class CNCInterface(ctk.CTk):
         # Prioritaire : passe devant toute autre commande et est renvoyé
         # jusqu'à confirmation (voir slave_link.SlaveLink.stop).
         self._active_jog = None
+        self.cancel_auto_moves("STOP")
         self.link.stop()
         self.log_event("STOP envoyé")
 
@@ -1289,6 +1770,15 @@ class CNCInterface(ctk.CTk):
             except Exception:
                 pass
 
+        # L'origine ne doit pas survivre à l'interface : au redémarrage, une
+        # nouvelle prise d'origine sera exigée (UNHOME, drivers coupés).
+        self.stop_current_jog()
+        self.cancel_auto_moves("arrêt de la machine")
+        if self.link.forget_home():
+            self.log_event("Origine du slave effacée")
+        else:
+            self.log_event("ATTENTION : effacement de l'origine non confirmé par le slave")
+
         if action == "reboot":
             command = ["/usr/bin/sudo", "-n", "/sbin/reboot"]
             label = "redémarrage"
@@ -1346,6 +1836,9 @@ class CNCInterface(ctk.CTk):
 
         if self._active_jog == direction:
             return "break"
+        if self._calib is not None:
+            self.log_event("REFUSÉ : jog pendant la calibration automatique (STOP pour l'arrêter)")
+            return "break"
 
         # Une seule direction active à la fois. Le thread de liaison renvoie
         # JOG toutes les 100 ms tant que le bouton est maintenu.
@@ -1367,6 +1860,12 @@ class CNCInterface(ctk.CTk):
 
     def direction_button_action(self, direction):
         """Envoie un déplacement ponctuel, distance exprimée en mm."""
+        if self._calib is not None:
+            self.log_event("REFUSÉ : déplacement pendant la calibration automatique")
+            return
+        if getattr(self, "current_mode", "jog") == "oeil":
+            self.eye_step(direction)
+            return
         if getattr(self, "current_mode", "jog") != "pas":
             return
 
@@ -1394,27 +1893,78 @@ class CNCInterface(ctk.CTk):
         self.link.move(direction, micrometers)
         self.log_event(f"MOVE {direction} {distance:g} mm envoyé")
 
+    def eye_step(self, direction):
+        """Mode « Décalage œil » : va à l'œil voisin. Sur un œil de la grille,
+        vise la position exacte du voisin (pas de dérive d'arrondi) ; hors
+        grille, avance d'un pas de grille."""
+        self.stop_current_jog()
+        pos = self.link.remote_pos_um
+        current = grille.oeil_le_plus_proche(pos) if pos is not None else None
+        if current is None:
+            micrometers = grille.pas_um(direction)
+            self.link.move(direction, micrometers)
+            self.log_event(f"MOVE {direction} {micrometers / 1000:g} mm envoyé (1 pas de grille)")
+            return
+        target = grille.voisin(*current, direction)
+        if target is None:
+            self.log_event(f"Décalage œil : bord de la grille "
+                           f"(œil C{current[0] + 1} L{current[1] + 1})")
+            return
+        self.grid_go(*target)
+
     def toggle_history_visibility(self):
         """Affiche ou masque l'historique des commandes."""
         self.refresh_right_panel()
 
-    def set_mode_buttons(self, active, inactive):
-        active.configure(fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#FFFFFF")
-        inactive.configure(fg_color="transparent", hover_color=FIELD_HOVER, text_color=MUTED)
+    def set_mode_buttons(self, active):
+        for btn in (self.btn_jog, self.btn_pas, self.btn_oeil):
+            if btn is active:
+                btn.configure(fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#FFFFFF")
+            else:
+                btn.configure(fg_color="transparent", hover_color=FIELD_HOVER, text_color=MUTED)
 
-    def set_jog_mode(self):
-        self.current_mode = "jog"
-        self.set_mode_buttons(self.btn_jog, self.btn_pas)
-        self.lbl_dep.configure(text="Maintenir une flèche pour déplacer en continu")
+    def disable_step_buttons(self):
         self.lbl_step.configure(text_color=DIM)
         for btn in self.step_buttons.values():
             btn.configure(state="disabled", fg_color="transparent", text_color_disabled=DIM)
 
+    def show_mode_row(self, eye_mode):
+        """Ligne sous les flèches : « Avance » ou poinçon + calibration."""
+        hide, show = (self.step_row, self.eye_row) if eye_mode else (self.eye_row, self.step_row)
+        hide.pack_forget()
+        show.pack(fill="x", padx=12, pady=(0, 2) if eye_mode else (4, 6), before=self.actions_row)
+
+    def set_jog_mode(self):
+        if self._calib is not None:
+            self.stop_machine()  # quitter le mode arrête la calibration
+        self.current_mode = "jog"
+        self.set_mode_buttons(self.btn_jog)
+        self.lbl_dep.configure(text="Maintenir une flèche pour déplacer en continu", text_color=MUTED)
+        self.disable_step_buttons()
+        self.show_mode_row(False)
+        self.update_camera_demand()
+
+    def set_oeil_mode(self):
+        self.stop_current_jog()
+        self.current_mode = "oeil"
+        self.set_mode_buttons(self.btn_oeil)
+        self.lbl_dep.configure(
+            text=f"Chaque appui passe à l'œil voisin (X {grille.PAS_X_MM:g} mm, "
+                 f"Y {grille.PAS_Y_MM:g} mm)", text_color=MUTED
+        )
+        self.disable_step_buttons()
+        self.show_mode_row(True)
+        self.update_camera_demand()
+
     def set_pas_mode(self):
+        if self._calib is not None:
+            self.stop_machine()
         self.stop_current_jog()
         self.current_mode = "pas"
-        self.set_mode_buttons(self.btn_pas, self.btn_jog)
-        self.lbl_dep.configure(text="Chaque appui déplace de l'avance choisie")
+        self.set_mode_buttons(self.btn_pas)
+        self.show_mode_row(False)
+        self.update_camera_demand()
+        self.lbl_dep.configure(text="Chaque appui déplace de l'avance choisie", text_color=MUTED)
         self.lbl_step.configure(text_color=MUTED)
         for btn in self.step_buttons.values():
             btn.configure(state="normal")

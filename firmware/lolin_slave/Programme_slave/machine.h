@@ -11,6 +11,8 @@
 //   MOVE,<dir>,<um>            ACK | NAK,<RANGE|BUSY|FAULT|NOHOME|LIMIT>
 //   HOME                       ACK | NAK,<BUSY|FAULT>
 //   RESET                      ACK | NAK,ESTOP      acquitte un defaut
+//   UNHOME                     ACK                  arret, origine effacee, drivers
+//                                                   coupes (arret / redemarrage de la Pi)
 //   erreur                     NAK,<CRC|FMT|ARG|UNK|LEN>
 //
 //   ACK d'un MOVE/HOME = commande acceptee, le mouvement commence.
@@ -23,7 +25,9 @@
 // ETATS :
 //   IDLE -> JOG (JOG) -> IDLE (JOGSTOP, STOP, homme mort, limite logicielle)
 //   IDLE -> MOVING (MOVE, origine faite) -> IDLE (arrivee, STOP)
-//   IDLE -> HOMING (HOME) -> IDLE, origine faite
+//   IDLE -> HOMING (HOME) -> IDLE, origine faite. X puis Y : approche rapide
+//   du fin de course mini, recul, approche lente, degagement jusqu'au
+//   relachement, puis deplacement vers HOME_END_UM (config.h).
 //   tout etat -> FAULT : liaison perdue (LINK), fin de course touchee hors
 //   prise d'origine (LIMIT), arret d'urgence (ESTOP), fin de course
 //   introuvable pendant la prise d'origine (HOME).
@@ -33,7 +37,9 @@
 // SECURITE :
 //   - Un seul mouvement a la fois : JOG/MOVE/HOME refuses (BUSY) pendant un autre.
 //   - MOVE refuse tant que la prise d'origine n'est pas faite (NOHOME).
-//   - Origine faite : MOVE et JOG limites a la course utile (0..AXIS_MAX_UM).
+//   - Origine faite : MOVE et JOG limites a la course utile (AXIS_MIN_UM..AXIS_MAX_UM).
+//   - MOVE vers le moins : rattrapage de jeu (depassement de BACKLASH_UM).
+//   - Defaut (sauf LINK) : drivers coupes, nouvelle origine necessaire.
 //   - Jog "homme mort" : sans JOG recu pendant JOG_TIMEOUT_MS, l'axe s'arrete.
 // ============================================================
 #include <Arduino.h>

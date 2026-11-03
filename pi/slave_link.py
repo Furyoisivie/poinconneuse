@@ -21,6 +21,8 @@ rame ou une image caméra lente ne retarde ni le heartbeat, ni un STOP.
   (limite, défaut, mouvement en cours) n'est plus renvoyé.
 - STOP passe devant toutes les autres commandes et est renvoyé toutes les
   40 ms jusqu'à confirmation (≈ 0,5 s), puis signalé en échec.
+- Avant un arrêt ou un redémarrage de la Pi, forget_home() envoie UNHOME :
+  le slave oublie son origine et coupe ses drivers.
 
 La GUI lit les évènements dans `events` (file thread-safe) :
     ("link", online: bool, raison: str | None)
@@ -80,6 +82,7 @@ class SlaveLink:
         self._ser = None
         self._thread = None
         self._stop_event = threading.Event()
+        self._unhome_ack = threading.Event()
         self._outbox = collections.deque()
         self._pending = {}
         self._motion = {}             # seq -> nom des MOVE/HOME en cours
@@ -178,6 +181,17 @@ class SlaveLink:
         if self._refuse_incompatible("RESET"):
             return
         self._queue("RESET", "RESET", (), tries=3)
+
+    def forget_home(self, timeout=0.5):
+        """Efface l'origine du slave (UNHOME : arrêt, drivers coupés) avant un
+        arrêt ou un redémarrage de la Pi. Attend la confirmation au plus
+        `timeout` s ; renvoie True si le slave l'a confirmée."""
+        if not self.running:
+            return False
+        self._unhome_ack.clear()
+        self._jog_dir = None
+        self._queue("UNHOME", "UNHOME", (), tries=5, interval=0.08, priority=True)
+        return self._unhome_ack.wait(timeout)
 
     def close(self, send_stop=True):
         if send_stop and self.running:
@@ -357,6 +371,8 @@ class SlaveLink:
             return
         if ok and pending["cmd"] in MOTION_COMMANDS:
             self._motion[frame.seq] = pending["name"]
+        if ok and pending["cmd"] == "UNHOME":
+            self._unhome_ack.set()
         self._emit("result", pending["name"], ok, detail)
 
     def _handle_status(self, args):
