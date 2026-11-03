@@ -5,7 +5,7 @@
 ![C++](https://img.shields.io/badge/C%2B%2B-Arduino-blue?logo=cplusplus&logoColor=white)
 ![Platform](https://img.shields.io/badge/Platform-Raspberry%20Pi-C51A4A?logo=raspberrypi&logoColor=white)
 ![Protocol](https://img.shields.io/badge/UART-115200%20bauds-6A5ACD)
-![Status](https://img.shields.io/badge/Status-Prototype-orange)
+![Status](https://img.shields.io/badge/Status-Proof%20of%20Concept%20%28POC%29%20%E2%80%94%20install%C3%A9%20sur%20la%20machine%2C%20fonctionne-brightgreen)
 
 [![CI](https://github.com/Furyoisivie/poinconneuse/actions/workflows/ci.yml/badge.svg)](https://github.com/Furyoisivie/poinconneuse/actions/workflows/ci.yml)
 
@@ -27,11 +27,12 @@ Microcontrôleur « slave »
 ```
 
 > [!WARNING]
-> **Version prototype — pas encore déployable en production.**
+> **Proof of Concept (POC) — installé sur la machine, fonctionne ; pas encore
+> la version finale.**
 > La machine tourne avec le slave Arduino UNO + CNC Shield V3 et la
 > **calibration automatique caméra → œil → poinçon a été testée sur la machine :
-> elle fonctionne sans problème**. Il manque encore l'arrêt d'urgence (voir
-> [TODO](#todo)).
+> elle fonctionne sans problème**. Restent notamment l'écran 7 pouces, la
+> calibration de la caméra et l'arrêt d'urgence (voir [TODO](#todo)).
 
 ## État d'avancement
 
@@ -54,8 +55,17 @@ Microcontrôleur « slave »
       (g++, Timer1 émulé) ; CI GitHub (tests + compilation UNO et LOLIN).
 
 <a id="todo"></a>
-**TODO**
+**TODO** (dans l'ordre, avant la fin du PCB)
 
+- [ ] **Redimensionner l'interface pour un écran 7 pouces (1280×720).** Elle est
+      dessinée pour l'écran actuel de 800×480 : la fenêtre prend bien la taille
+      de l'écran, mais l'aperçu caméra (`PREVIEW_SIZE` 320×240), les polices, le
+      pavé de flèches et la ligne du mode « Décalage œil » ont des tailles fixes
+      dans `pi/gui_cnc.py`. Format 16:9 au lieu de 5:3.
+- [ ] **Calibration avec la caméra** : échelle réelle `px_per_mm` (54 px/mm
+      estimés aujourd'hui), champ de vision et distorsion de l'objectif (outil
+      existant `pi/outils/calib_FOV.py`), centre de référence du cercle de
+      détection.
 - [ ] **Coder la détection du bouton d'arrêt d'urgence.** Côté slave, tout est
       prêt sauf la lecture de l'entrée : `hwEstop()` dans
       `firmware/lolin_slave/Programme_slave/io_cncshield.cpp` renvoie toujours
