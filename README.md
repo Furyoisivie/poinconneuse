@@ -28,21 +28,58 @@ Microcontrôleur « slave »
 
 > [!WARNING]
 > **Version prototype — pas encore déployable en production.**
-> Le pilotage réel des moteurs sur Arduino UNO + CNC Shield V3 (rampe,
-> prise d'origine, rattrapage de jeu, repris du code de la machine) est testé
-> sur PC mais **pas encore validé sur la machine**. Il reste :
-> - essai sur la machine, réglage de la course utile (`AXIS_MAX_UM`) : il n'y a
->   pas de fin de course maxi ;
-> - arrêt d'urgence câblé coupant l'alimentation des moteurs, watchdog ;
-> - adaptation de niveau 5 V → 3,3 V sur la ligne TX du UNO vers la Pi ;
-> - portage sur STM32 + TMC2209 (`motion_*.cpp` et `io_*.cpp`) ;
-> - acquisition des données capteurs.
+> La machine tourne avec le slave Arduino UNO + CNC Shield V3 et la
+> **calibration automatique caméra → œil → poinçon a été testée sur la machine :
+> elle fonctionne sans problème**. Il manque encore l'arrêt d'urgence (voir
+> [TODO](#todo)).
+
+## État d'avancement
+
+**Fait**
+
+- [x] Liaison Pi ↔ slave fiable : trames avec CRC, ACK/NAK, renvoi, anti-doublon,
+      heartbeat 10 Hz, jog « homme mort », STOP prioritaire (protocole v2).
+- [x] État machine du slave : origine, `MOVE` / `HOME`, défauts, limites logicielles.
+- [x] Pilotage réel des moteurs sur Arduino UNO + CNC Shield V3, repris du code
+      de la machine : rampe trapézoïdale, prise d'origine en 4 phases, rattrapage
+      de jeu en X ; pas générés par interruption (Timer1).
+- [x] Interface tactile : jog continu, pas à pas, HOME/STOP, caméra et détection
+      des yeux, historique, interface web.
+- [x] Grille plein écran des 180 yeux (15 × 12), origine en bas à gauche.
+- [x] Mode « Décalage œil » : passage d'un œil au voisin en X / Y.
+- [x] Calibration automatique caméra → œil → poinçon (2,5 mm / 2 mm),
+      **testée sur la machine, fonctionne sans problème**.
+- [x] Origine effacée (`UNHOME`) avant un arrêt ou un redémarrage de la Pi.
+- [x] Tests sans matériel : Pi (slave, caméra et mécanique simulés) et firmware
+      (g++, Timer1 émulé) ; CI GitHub (tests + compilation UNO et LOLIN).
+
+<a id="todo"></a>
+**TODO**
+
+- [ ] **Coder la détection du bouton d'arrêt d'urgence.** Côté slave, tout est
+      prêt sauf la lecture de l'entrée : `hwEstop()` dans
+      `firmware/lolin_slave/Programme_slave/io_cncshield.cpp` renvoie toujours
+      `false`. L'état machine gère déjà le défaut `ESTOP` (arrêt, drivers
+      coupés, `EV,FAULT,ESTOP`, `RESET` refusé tant que le bouton est enfoncé)
+      et la Pi l'affiche. À faire : choisir une broche libre du CNC Shield
+      (A3 ou D12 : inutilisées par le firmware actuel, ex-liaison ESP32-CAM du
+      code d'origine, vérifier qu'elles ne sont plus câblées), contact NF en
+      `INPUT_PULLUP` (fil coupé = arrêt d'urgence), anti-rebond comme les fins
+      de course, test dans `firmware/tests`.
+- [ ] Arrêt d'urgence **matériel** coupant directement l'alimentation des moteurs
+      (le logiciel ne le remplace pas).
+- [ ] Mesurer la course réelle et régler `AXIS_MAX_UM` (estimée à 150 × 80 mm,
+      pas de fin de course maxi) : au-delà, les colonnes 13 à 15 et la ligne 12
+      de la grille sont refusées sous la caméra.
+- [ ] Watchdog matériel du microcontrôleur.
+- [ ] Portage sur STM32 + TMC2209 (`motion_*.cpp` et `io_*.cpp`, carte `pcb/`).
+- [ ] Acquisition des données capteurs.
 
 ## Organisation
 
 | Dossier | Contenu |
 |---|---|
-| `pi/` | Code de la Raspberry Pi, déployé dans `~/camera_project` |
+| `pi/` | Code de la Raspberry Pi, déployé dans `~/camera_project` — détails dans [`pi/README.md`](pi/README.md) |
 | `pi/gui_cnc.py` | Interface tactile : jog, pas à pas, HOME/STOP, caméra, historique, Wi-Fi, veille, redémarrage, arrêt |
 | `pi/calibration.py` | Calibration automatique caméra → œil → poinçon (calcul seul, testé sans matériel) |
 | `pi/grille.py` | Grille des yeux (15 × 12) : position de chaque œil et MOVE pour l'amener sous la caméra |
@@ -113,8 +150,8 @@ Messages spontanés du slave : `EV,BOOT,<version>`, `EV,LINKLOST`,
 ```
 
 - Un seul mouvement à la fois (`NAK,BUSY`), aucun `MOVE` avant une origine (`NAK,NOHOME`).
-- Origine faite : `MOVE` et jog limités à la course utile `0..AXIS_MAX_UM` (à
-  régler dans le firmware) ; sans origine, seuls les fins de course protègent.
+- Origine faite : `MOVE` et jog limités à la course utile `AXIS_MIN_UM..AXIS_MAX_UM`
+  (à régler dans le firmware) ; sans origine, seuls les fins de course protègent.
 - Sur l'écran, le bouton **HOME** acquitte un défaut puis refait l'origine.
 - `MOVE` vers le moins en X : rattrapage de jeu (dépassement de 1 mm puis retour).
 - Défaut (sauf liaison perdue) : drivers coupés, nouvelle origine nécessaire.
@@ -252,40 +289,17 @@ sans dérive d'arrondi ; sinon, déplacement d'un pas de grille (8,9565 / 7,133 
 
 ## Calibration automatique caméra → œil → poinçon
 
-Dans le mode **Décalage œil** : sélecteur **Poinçon 2,5 mm / Poinçon 2 mm**
-(toujours visible) et bouton **Calibration Auto**.
+**Testée sur la machine : fonctionne sans problème.**
 
-Décalages (repère machine, `pi/grille.py`) : œil centré sous la caméra, le
-poinçon 2,5 mm est à **X −48 / Y −12 mm**, le poinçon 2 mm à **X −28 / Y −12 mm**
-(poinçon 2,5 mm + 20 mm en X, comme le code d'origine).
+Dans le mode **Décalage œil** : sélecteur **Poinçon 2,5 mm / Poinçon 2 mm** et
+bouton **Calibration Auto**, actif seulement avec un seul œil entièrement dans
+le cercle de détection. La Pi mesure d'abord le repère de la caméra (deux petits
+déplacements par axe), centre l'œil à ±1 px, puis amène le poinçon choisi sur
+l'œil (œil sous la caméra → poinçon 2,5 mm : X −48 / Y −12 mm ; poinçon 2 mm :
+X −28 / Y −12 mm).
 
-Le bouton n'est actif que si : liaison OK, origine faite, slave au repos,
-détection activée, **un seul œil**, **entièrement dans le cercle vert**, centre
-identifié. Sinon la raison s'affiche sous les boutons de mode.
-
-Déroulement (`pi/calibration.py`, piloté sans bloquer l'écran) :
-
-1. **Repère image mesuré, pas supposé** : X+ 0,3 mm deux fois puis Y+ 0,3 mm deux
-   fois (le premier rattrape le jeu, le second est mesuré). On obtient la
-   matrice px ↔ µm, sens et orientation de la caméra compris ; elle est refusée
-   si l'échelle s'écarte de plus de ×2 de `px_per_mm` ou si les axes sont presque
-   parallèles.
-2. **Centrage itératif** jusqu'à |Δx| ≤ 1 px et |Δy| ≤ 1 px (1 px ≈ 18,5 µm) :
-   mesure sur une image prise après l'arrêt des axes, correction −J⁻¹·erreur.
-   Tous les déplacements finissent en venant du sens + (X : rattrapage du
-   firmware, Y : dépassement de 0,3 mm puis retour). Arrêt avec message si :
-   15 itérations, 4 itérations sans progrès, correction > 6 mm du départ.
-3. **Compensation** du décalage du poinçon choisi, puis message de réussite :
-   poinçon, erreur finale en px, déplacements du centrage et du décalage
-   (détail dans l'historique).
-
-Arrêt immédiat de la calibration sur STOP, HOME, perte de l'œil, refus ou
-interruption d'un MOVE (fin de course, limite logicielle), perte de liaison,
-changement de mode, ou au-delà de 120 s (STOP envoyé).
-
-**Premier essai** : sans poinçonner, avec une pastille, vérifier que le
-poinçon arrive bien sur l'œil ; sinon corriger `PUNCH25_FROM_CAMERA_MM` /
-`PUNCH20_FROM_PUNCH25_MM` dans `pi/grille.py`.
+Méthode détaillée, garde-fous et commandes envoyées au slave :
+[`pi/README.md`](pi/README.md#calibration-automatique-caméra--œil--poinçon).
 
 ## Détection des yeux
 
@@ -297,6 +311,7 @@ poinçon arrive bien sur l'œil ; sinon corriger `PUNCH25_FROM_CAMERA_MM` /
   à recalibrer si la caméra ou sa hauteur changent).
 - Les réglages sont identiques sur l'écran (engrenage de la carte Caméra) et
   sur la page web, et partagés en direct.
+
 ## Architecture du système
 
 Le diagramme suivant présente l'architecture logicielle et matérielle
