@@ -208,6 +208,9 @@ Depuis Git Bash, à la racine du dépôt (connexion SSH par clé vers `eye@192.1
   `ssh eye@192.168.1.147 cat camera_project/params.json > pi/params.json`
 - L'interface est lancée au démarrage par `deploy/cnc_kiosk.service`
   (`/etc/systemd/system/cnc_kiosk.service` sur la Pi).
+- L'écran DSI 720×1280 est basculé en paysage par `deploy/40-dsi-rotation.conf`
+  (`/etc/X11/xorg.conf.d/40-dsi-rotation.conf` sur la Pi) : rotation Xorg à droite
+  et matrice `libinput` pour que le toucher Goodix suive.
 
 Dépendances sur la Pi (paquets Debian) : `python3-picamera2`, `python3-opencv`,
 `python3-flask`, `python3-serial`, `python3-pil`, et `customtkinter`.
