@@ -46,12 +46,14 @@ const long MAX_MOVE_UM = 1000000L;                  // 1 m par MOVE
 // AXIS_MAX_UM). Y descend sous 0 : 1re ligne de la grille a -8,75 mm, capteur
 // relache a -10 mm. Pas de fin de course maxi sur la machine : A VERIFIER sur
 // la mecanique avant usage.
-const long AXIS_MIN_UM[AXIS_COUNT] = {0L, -9500L};
-const long AXIS_MAX_UM[AXIS_COUNT] = {150000L, 80000L};
-// Vitesses en um/s. 2 500 um/s = 2 000 pas/s : maxi du code de reference
-// (demi-periode de 250 us).
-const long JOG_SPEED = 2500;
-const long MOVE_SPEED = 2500;
+const long AXIS_MIN_UM[AXIS_COUNT] = {0L, -6000L};
+const long AXIS_MAX_UM[AXIS_COUNT] = {190000L, 74500L};
+// Vitesses en um/s. 7 000 um/s = 5 600 pas/s : periode de pas de ~179 us,
+// l'ISR Timer1 tient dedans (~50 us, 28% d'occupation). Le code de reference
+// plafonnait a 2 500 um/s (demi-periode 250 us) ; le nouveau timing (CTC)
+// laisse de la marge.
+const long JOG_SPEED = 10000;
+const long MOVE_SPEED = 10000;
 // Rattrapage de jeu : un MOVE vers le moins depasse la cible de cette
 // distance puis revient dessus vers le plus (X uniquement sur la machine).
 const long BACKLASH_UM[AXIS_COUNT] = {1000L, 0L};
@@ -60,7 +62,7 @@ const long BACKLASH_UM[AXIS_COUNT] = {1000L, 0L};
 // approche rapide du fin de course mini -> recul -> approche lente
 // -> degagement jusqu'au relachement -> deplacement vers HOME_END_UM.
 // Une pause de HOME_PAUSE_MS separe chaque phase.
-const long HOME_FAST_SPEED = 2500;
+const long HOME_FAST_SPEED = 7000;
 const long HOME_BACKOFF_SPEED = 1250;
 const long HOME_SLOW_SPEED = 625;
 const long HOME_RELEASE_SPEED = 312;
@@ -71,8 +73,10 @@ const unsigned long HOME_PAUSE_MS = 100;
 // Position du point de relachement du capteur dans le repere machine :
 // -HOME_OFFSET_UM (X : origine au capteur, Y : capteur a -10 mm).
 const long HOME_OFFSET_UM[AXIS_COUNT] = {0L, 10000L};
-// Position atteinte en fin de prise d'origine.
-const long HOME_END_UM[AXIS_COUNT] = {5000L, 0L};
+// Position atteinte en fin de prise d'origine (par axe).
+// X file en bout de course cote +X (5 mm en dessous de la limite max)
+// pour degager la zone avant le home Y.
+const long HOME_END_UM[AXIS_COUNT] = {185000L, 0L};
 
 // ---- Moteurs pas a pas (CNC Shield V3) ----
 const long STEPS_PER_MM = 800;

@@ -10,7 +10,9 @@ Position approximative : sans les corrections de calibration ni la
 cartographie œil par œil du code d'origine.
 """
 
+import json
 import math
+import os
 from typing import List, Optional, Tuple
 
 NB_COLONNES = 15
@@ -19,31 +21,59 @@ NB_LIGNES = 12
 # Premier œil (colonne 1, ligne 1) et pas de la grille, en mm.
 X_START_MM = 1.28
 Y_START_MM = -8.75
-PAS_X_MM = 8.9565
-PAS_Y_MM = 7.133
+PAS_X_MM = 8.9558
+PAS_Y_MM = 7.115
 # Rotation de la grille autour du premier œil, sens horaire, en radians.
 ANGLE_RAD = 0.0020595
 
 # --- Décalages caméra / poinçons (repère machine, en mm) ---
-# Œil centré sous la caméra : position machine à atteindre pour l'amener sous
-# chaque poinçon = position actuelle + décalage. Convention vérifiée avec
-# l'utilisateur : coordonnées qui DIMINUENT pour passer de la caméra au
-# poinçon 2,5 mm ; poinçon 2 mm = poinçon 2,5 mm + 20 mm en X (code d'origine).
-PUNCH25_FROM_CAMERA_MM = (-48.0, -12.0)
-PUNCH20_FROM_PUNCH25_MM = (20.0, 0.0)
+# Œil centré sous la caméra : MOVE machine à faire pour l'amener sous chaque
+# poinçon. Mesures : poinçon 2,5 mm à -48 mm en X de la caméra, aligné en Y ;
+# poinçon 2 mm à -27,6 mm en X et -0,35 mm en Y de la caméra.
 PUNCH_OFFSETS_MM = {
-    "2.5": PUNCH25_FROM_CAMERA_MM,
-    "2.0": (PUNCH25_FROM_CAMERA_MM[0] + PUNCH20_FROM_PUNCH25_MM[0],
-            PUNCH25_FROM_CAMERA_MM[1] + PUNCH20_FROM_PUNCH25_MM[1]),
+    "2.5": (-48.0, 0.0),
+    "2.0": (-27.6, -0.35),
 }
 PUNCH_LABELS = {"2.5": "Poinçon 2,5 mm", "2.0": "Poinçon 2 mm"}
 
-# Les positions de la grille d'origine sont celles du poinçon 2,5 mm : pour
-# amener l'œil sous la caméra, on retranche le décalage caméra -> poinçon.
-CAMERA_OFFSET_MM = (-PUNCH25_FROM_CAMERA_MM[0], -PUNCH25_FROM_CAMERA_MM[1])
+# Décalage caméra <-> position de référence des coordonnées de la grille (le
+# code d'origine référait la grille au poinçon 2,5 mm). Reste dans l'ancienne
+# convention pour ne pas déplacer la grille elle-même.
+CAMERA_OFFSET_MM = (48.0, 12.0)
 
 # En dessous, l'axe est considéré déjà en place (1 pas moteur = 1,25 µm).
 TOLERANCE_UM = 2
+
+# --- Persistance des offsets poinçons (réglables depuis la fenêtre Paramètres) ---
+_PUNCH_PARAMS_FILE = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "machine_params.json")
+
+
+def set_punch_offset(punch: str, x_mm: float, y_mm: float) -> None:
+    if punch not in PUNCH_OFFSETS_MM:
+        raise ValueError(f"poinçon inconnu : {punch}")
+    PUNCH_OFFSETS_MM[punch] = (float(x_mm), float(y_mm))
+
+
+def load_punch_offsets() -> None:
+    """Met à jour PUNCH_OFFSETS_MM depuis machine_params.json si présent."""
+    if not os.path.exists(_PUNCH_PARAMS_FILE):
+        return
+    try:
+        with open(_PUNCH_PARAMS_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        for punch, offset in data.get("punch_offsets_mm", {}).items():
+            if punch in PUNCH_OFFSETS_MM and len(offset) == 2:
+                PUNCH_OFFSETS_MM[punch] = (float(offset[0]), float(offset[1]))
+        print(f"Offsets poinçons chargés depuis {_PUNCH_PARAMS_FILE}")
+    except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
+        print(f"Impossible de lire {_PUNCH_PARAMS_FILE} : {exc}")
+
+
+def save_punch_offsets() -> None:
+    data = {"punch_offsets_mm": {k: list(v) for k, v in PUNCH_OFFSETS_MM.items()}}
+    with open(_PUNCH_PARAMS_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
 
 
 def position_oeil_mm(colonne: int, ligne: int) -> Tuple[float, float]:

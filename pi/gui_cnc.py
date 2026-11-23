@@ -45,7 +45,7 @@ SLAVE_NAK_LABELS = {
 }
 
 # Taille de l'aperçu caméra dans la GUI (ratio 4:3 du capteur).
-PREVIEW_SIZE = (320, 240)
+PREVIEW_SIZE = (480, 360)
 
 ctk.set_appearance_mode("Dark")
 ctk.set_default_color_theme("blue")
@@ -336,6 +336,7 @@ class CNCInterface(ctk.CTk):
 
         # Caméra + détection des yeux dans un thread, partagées avec le web.
         vision.load_params()
+        grille.load_punch_offsets()
         self.camera = vision.CameraWorker()
         if not self.camera.start():
             self.video_label.configure(
@@ -602,7 +603,7 @@ class CNCInterface(ctk.CTk):
         # Cadre de taille fixe : la carte ne change pas de taille entre le
         # texte "Chargement" et la première image.
         video_box = ctk.CTkFrame(
-            self.camera_card, width=320, height=240,
+            self.camera_card, width=480, height=360,
             fg_color="#000000", corner_radius=8
         )
         video_box.pack(padx=12, pady=(0, 12), expand=True)
@@ -1992,7 +1993,7 @@ class CNCInterface(ctk.CTk):
         options_win.attributes("-topmost", True)
 
         sw = self.winfo_screenwidth()
-        w, h = 600, 320
+        w, h = 600, 470
         options_win.geometry(f"{w}x{h}+{(sw-w)//2}+5")
 
         # grab_set() échoue ("window not viewable") si la fenêtre n'est pas
@@ -2064,6 +2065,45 @@ class CNCInterface(ctk.CTk):
         self.lbl_wifi_status = ctk.CTkLabel(wifi_frame, text="", font=(FONT, 12), text_color=DANGER)
         self.lbl_wifi_status.grid(row=1, column=0, columnspan=3, pady=(0, 4))
 
+        # --- Offsets caméra → poinçons -----------------------------------
+        punch_frame = ctk.CTkFrame(options_win, fg_color=TRACK, corner_radius=10)
+        punch_frame.pack(fill="x", padx=24, pady=(10, 2))
+        ctk.CTkLabel(
+            punch_frame, text="Offsets caméra → poinçons (mm)",
+            font=(FONT, 12, "bold"), text_color=MUTED
+        ).grid(row=0, column=0, columnspan=5, padx=10, pady=(8, 2), sticky="w")
+
+        self.punch_entries = {}
+        for i, punch in enumerate(("2.5", "2.0")):
+            ox, oy = grille.PUNCH_OFFSETS_MM[punch]
+            ctk.CTkLabel(
+                punch_frame, text=grille.PUNCH_LABELS[punch],
+                font=(FONT, 12), text_color=TEXT, width=130, anchor="w"
+            ).grid(row=1 + i, column=0, padx=(10, 5), pady=6, sticky="w")
+            ctk.CTkLabel(punch_frame, text="X", font=(FONT, 12), text_color=MUTED).grid(
+                row=1 + i, column=1, padx=(0, 4))
+            ex = ctk.CTkEntry(punch_frame, width=90, **entry_opts)
+            ex.insert(0, f"{ox:g}")
+            ex.grid(row=1 + i, column=2, padx=(0, 10), pady=6)
+            ex.bind("<Button-1>", lambda e, w=ex: self.open_keyboard(options_win, w))
+            ctk.CTkLabel(punch_frame, text="Y", font=(FONT, 12), text_color=MUTED).grid(
+                row=1 + i, column=3, padx=(0, 4))
+            ey = ctk.CTkEntry(punch_frame, width=90, **entry_opts)
+            ey.insert(0, f"{oy:g}")
+            ey.grid(row=1 + i, column=4, padx=(0, 10), pady=6)
+            ey.bind("<Button-1>", lambda e, w=ey: self.open_keyboard(options_win, w))
+            self.punch_entries[punch] = (ex, ey)
+
+        ctk.CTkButton(
+            punch_frame, text="Enregistrer", font=(FONT, 12, "bold"),
+            height=30, width=120, fg_color=OK, hover_color="#27AE60",
+            text_color="#0B0D10", corner_radius=8,
+            command=self.save_punch_offsets
+        ).grid(row=3, column=0, columnspan=3, padx=10, pady=(2, 8), sticky="w")
+        self.lbl_punch_status = ctk.CTkLabel(
+            punch_frame, text="", font=(FONT, 11), text_color=MUTED)
+        self.lbl_punch_status.grid(row=3, column=3, columnspan=2, pady=(2, 8), sticky="w")
+
         bottom_frame = ctk.CTkFrame(options_win, fg_color="transparent")
         bottom_frame.pack(fill="x", side="bottom", padx=24, pady=14)
 
@@ -2104,6 +2144,28 @@ class CNCInterface(ctk.CTk):
         else:
             self.pwd_entry.configure(show="*")
             self.btn_show_pwd.configure(text="Voir")
+
+    def save_punch_offsets(self):
+        """Lit les 4 champs, met à jour grille.PUNCH_OFFSETS_MM et persiste."""
+        new_values = {}
+        for punch, (ex, ey) in self.punch_entries.items():
+            try:
+                new_values[punch] = (
+                    float(ex.get().replace(",", ".")),
+                    float(ey.get().replace(",", ".")))
+            except ValueError:
+                self.lbl_punch_status.configure(
+                    text=f"{grille.PUNCH_LABELS[punch]} : valeur invalide",
+                    text_color=DANGER)
+                return
+        for punch, (x, y) in new_values.items():
+            grille.set_punch_offset(punch, x, y)
+        try:
+            grille.save_punch_offsets()
+            self.lbl_punch_status.configure(text="Enregistré", text_color=OK)
+        except OSError as exc:
+            self.lbl_punch_status.configure(
+                text=f"Erreur fichier : {exc}", text_color=DANGER)
 
     def get_ip_address(self):
         try:

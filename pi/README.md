@@ -17,6 +17,7 @@ firmware : [README principal](../README.md).
 | `vision.py` | Capture caméra en tâche de fond et détection des yeux |
 | `web_app.py` | Page web de réglage de la détection (bouton QR) |
 | `params.json` | Réglages de détection de référence |
+| `machine_params.json` | Offsets caméra → poinçons mesurés sur la machine (édités depuis la fenêtre Options) |
 | `tests/` | Tests sans matériel (slave, caméra et mécanique simulés) |
 
 Trois fils d'exécution : l'interface (boucle Tk), la caméra
@@ -107,17 +108,19 @@ But : amener exactement le poinçon choisi sur l'œil vu par la caméra.
   soit **1 px ≈ 18,5 µm ≈ 15 pas** : ±1 px est atteignable.
 - **Sens et orientation de la caméra : non supposés.** La calibration les
   mesure au début de chaque passage (étape 2).
-- **Décalages poinçons** (`grille.py`, repère machine). Œil centré sous la
-  caméra, position à atteindre = position actuelle + décalage :
+- **Décalages poinçons** (`grille.py` → `PUNCH_OFFSETS_MM`, repère machine).
+  Œil centré sous la caméra, position à atteindre = position actuelle + décalage.
+  Valeurs par défaut remesurées sur la machine, surchargées au démarrage par
+  `machine_params.json` s'il existe, éditables depuis la fenêtre **Options** :
 
-| Poinçon | Décalage depuis la caméra | Origine |
-|---|---|---|
-| 2,5 mm | X −48 mm, Y −12 mm | `PUNCH25_FROM_CAMERA_MM` |
-| 2 mm | X −28 mm, Y −12 mm | 2,5 mm + `PUNCH20_FROM_PUNCH25_MM` (+20 mm en X, comme le code d'origine) |
+| Poinçon | Décalage depuis la caméra |
+|---|---|
+| 2,5 mm | X −48 mm, Y 0 mm |
+| 2 mm | X −27,6 mm, Y −0,35 mm |
 
-  Les positions de la grille d'origine sont celles du poinçon 2,5 mm ; la
-  grille vise donc la caméra avec `CAMERA_OFFSET_MM` = (+48, +12) mm, déduit des
-  mêmes valeurs. Changer un décalage ne demande de modifier que `grille.py`.
+  Les positions de la grille sont référées à la caméra avec
+  `CAMERA_OFFSET_MM` = (+48, +12) mm (invariant du repère de la grille, sans
+  lien direct avec les décalages poinçons ci-dessus).
 
 ### Conditions de démarrage
 
@@ -138,19 +141,16 @@ En mode *Décalage œil*, la caméra reste active même si son aperçu est masqu
 ```
 Calibration Auto
   │
-  ├─ 1. Mesure de départ : écart (dx, dy) de l'œil
+  ├─ 1. Démarrage      Jacobien J hardcodé depuis px_per_mm et l'orientation
+  │                    fixée (X+ machine → X- image, Y+ machine → Y+ image).
+  │                    Mesure de départ : écart (dx, dy) de l'œil.
   │
-  ├─ 2. Repère image   X+ 300 µm (rattrapage du jeu)   → mesure
-  │                    X+ 300 µm                        → mesure → colonne X de J
-  │                    Y+ 300 µm (rattrapage du jeu)   → mesure
-  │                    Y+ 300 µm                        → mesure → colonne Y de J
-  │
-  ├─ 3. Centrage       tant que |dx| > 1 px ou |dy| > 1 px :
+  ├─ 2. Centrage       tant que |dx| > 1 px ou |dy| > 1 px :
   │                      u = −J⁻¹ · (dx, dy)  →  MOVE X, MOVE Y  → mesure
   │
-  ├─ 4. Compensation   MOVE X / Y du décalage du poinçon choisi
+  ├─ 3. Compensation   MOVE X / Y du décalage du poinçon choisi
   │
-  └─ 5. Fin            message de réussite, détail dans l'historique
+  └─ 4. Fin            message de réussite, détail dans l'historique
 ```
 
 Après chaque groupe de `MOVE`, la mesure attend une image prise **après**
@@ -158,22 +158,20 @@ l'arrêt des axes : 3 nouvelles images et au moins 0,25 s après le dernier
 `EV,DONE`. Il faut alors exactement un œil, entièrement dans le cercle ; sinon
 la calibration s'arrête (« perte de détection »).
 
-**Étape 2 — matrice image.** Pour un `MOVE` X+ de 300 µm, l'œil se déplace de
-(Δx, Δy) px : la colonne X de la matrice vaut (Δx, Δy) / 300 px/µm ; idem en
-Y. La matrice
+**Étape 1 — matrice image.** Plus de phase de mesure : l'orientation de la
+caméra est fixée (montée tête-en-bas, image retournée par `Transform` dans
+`vision.CameraWorker`), et la matrice
 
 ```
-J = | ∂dx/∂X  ∂dx/∂Y |      (px par µm)
-    | ∂dy/∂X  ∂dy/∂Y |
+J = | ∂dx/∂X  ∂dx/∂Y |      (px par µm)      J = | −s   0 |
+    | ∂dy/∂X  ∂dy/∂Y |                          |  0  +s |
 ```
 
-contient l'échelle, le sens, la rotation et un éventuel miroir de la caméra.
-Elle est refusée (arrêt avec message) si l'une des colonnes s'écarte de plus
-de ×2 de `px_per_mm`, par exemple un axe bloqué ou un œil qui glisse, ou si les
-axes X et Y vus par la caméra font moins de 30°. Le premier déplacement de
-chaque axe n'est pas mesuré : il rattrape le jeu mécanique.
+avec `s = px_per_mm / 1000`, est construite directement par `calibration.py`.
+Supprimer la mesure gagne 4 `MOVE` + 4 attentes image en début de calibration
+et évite les faux arrêts quand l'œil d'étalonnage glisse légèrement.
 
-**Étape 3 — centrage.** On cherche u = (uX, uY) µm tel que l'œil revienne au
+**Étape 2 — centrage.** On cherche u = (uX, uY) µm tel que l'œil revienne au
 centre : erreur + J · u = 0, soit **u = −J⁻¹ · erreur**. Chaque composante est
 limitée à 2 mm par itération et arrondie au µm (au moins 2 µm si une
 correction est nécessaire). Tous les déplacements finissent en venant du sens
@@ -182,14 +180,16 @@ correction est nécessaire). Tous les déplacements finissent en venant du sens
 - X : le firmware fait déjà dépasser les `MOVE` X- de 1 mm puis revenir en X+ ;
 - Y : la Pi remplace un Y- par `Y- (d + 300 µm)` puis `Y+ 300 µm`.
 
-**Étape 4 — compensation.** Une fois |dx| ≤ 1 px et |dy| ≤ 1 px, la Pi envoie le
-décalage du poinçon choisi, avec la même règle pour Y- :
+**Étape 3 — compensation.** Une fois |dx| ≤ 1 px et |dy| ≤ 1 px, la Pi envoie
+le décalage du poinçon choisi (valeur de `grille.PUNCH_OFFSETS_MM`,
+éventuellement surchargée par `machine_params.json`), avec la même règle
+pour Y- :
 
 ```
-Poinçon 2,5 mm :  $9,MOVE,X-,48000*E7   $10,MOVE,Y-,12300*5C   $11,MOVE,Y+,300*51
+Poinçon 2,5 mm :  $9,MOVE,X-,48000*E7
 ```
 
-**Étape 5 — fin.** Message affiché (poinçon, erreur finale en px) et ligne
+**Étape 4 — fin.** Message affiché (poinçon, erreur finale en px) et ligne
 complète dans l'historique : erreur finale, déplacement net du centrage,
 nombre d'itérations, décalage appliqué. Le bouton redevient disponible pour
 une nouvelle calibration.
@@ -202,7 +202,6 @@ une nouvelle calibration.
 | `NAK` (fin de course, `LIMIT`, `BUSY`…), `EV,ABORTED` | Arrêt, raison affichée |
 | Perte de la liaison | Arrêt (le slave arrête aussi ses axes) |
 | Perte de l'œil, plusieurs yeux, œil hors du cercle | Arrêt « perte de détection » |
-| Matrice image incohérente | Arrêt avant tout centrage |
 | Plus de 15 itérations, ou 4 sans gagner 10 % d'erreur | Arrêt « ne converge pas » / « précision non atteinte » |
 | Correction à plus de 6 mm du point de départ | Arrêt « correction hors limites » |
 | Plus de 120 s | STOP envoyé, arrêt |
@@ -217,25 +216,20 @@ calibration.
 
 Chaque étape est écrite dans l'historique de l'écran et dans le journal du
 service (`journalctl -u cnc_kiosk`), préfixée par « Calibration auto : ».
-Exemple (essai en simulation) :
+Exemple :
 
 ```
+Calibration auto : repère image hardcodé : X+ 1 mm = (+54.0, 0) px, Y+ 1 mm = (0, +54.0) px
 Calibration auto : démarrage, Poinçon 2,5 mm, œil à -24.9 / +37.2 px du centre
-Calibration auto : rattrapage du jeu en X (X+ 300 µm)
-Calibration auto : mesure du repère image en X (X+ 300 µm)
-Calibration auto : rattrapage du jeu en Y (Y+ 300 µm)
-Calibration auto : mesure du repère image en Y (Y+ 300 µm)
-Calibration auto : repère image : X+ 1 mm = (+1.2, -53.2) px, Y+ 1 mm = (-54.1, -0.7) px
-Calibration auto : itération 1 : erreur -56.6 / +4.5 px -> X +99 µm, Y -1044 µm
-Calibration auto : centrage, itération 1 (X+ 99 µm, Y- 1344 µm, Y+ 300 µm)
+Calibration auto : itération 1 : erreur -24.9 / +37.2 px -> X +461 µm, Y +689 µm
 Calibration auto : centré en 1 itération(s) : -0.21 / +0.17 px
-Calibration auto : compensation caméra -> Poinçon 2,5 mm (X- 48000 µm, Y- 12300 µm, Y+ 300 µm)
+Calibration auto : compensation caméra -> Poinçon 2,5 mm (X- 48000 µm)
 Calibration auto : Calibration réussie : Poinçon 2,5 mm sur l'œil. Erreur finale -0.21 / +0.17 px ; ...
 ```
 
-La ligne **« repère image »** donne l'orientation réelle de la caméra : ici,
-un déplacement X+ fait monter l'œil dans l'image et un Y+ le fait aller à
-gauche (caméra tournée d'environ 90°).
+La ligne **« repère image hardcodé »** rappelle l'orientation fixée de la
+caméra : X+ machine → X− image (signe négatif sur la colonne X du Jacobien),
+Y+ machine → Y+ image.
 
 Pour lire le journal à distance :
 
@@ -247,20 +241,20 @@ ssh eye@192.168.1.147 journalctl -u cnc_kiosk -n 100 --no-pager
 
 | Réglage | Fichier | Valeur |
 |---|---|---|
-| Décalage caméra → poinçon 2,5 mm | `grille.py` `PUNCH25_FROM_CAMERA_MM` | (−48, −12) mm |
-| Décalage poinçon 2,5 → 2 mm | `grille.py` `PUNCH20_FROM_PUNCH25_MM` | (+20, 0) mm |
+| Décalage caméra → poinçon 2,5 mm | `grille.py` `PUNCH_OFFSETS_MM["2.5"]` | (−48, 0) mm |
+| Décalage caméra → poinçon 2 mm | `grille.py` `PUNCH_OFFSETS_MM["2.0"]` | (−27,6 ; −0,35) mm |
+| Offsets persistés | `machine_params.json` (édité depuis Options) | — |
 | Précision visée | `calibration.py` `TOLERANCE_PX` | 1 px |
-| Déplacement de mesure du repère | `calibration.py` `PROBE_UM` | 300 µm |
 | Dépassement pour finir en Y+ | `calibration.py` `Y_APPROACH_UM` | 300 µm |
 | Correction maxi par itération / au total | `calibration.py` `MAX_STEP_UM` / `MAX_TOTAL_UM` | 2 mm / 6 mm |
 | Itérations maxi / sans progrès | `calibration.py` `MAX_ITERATIONS` / `STALL_ITERATIONS` | 15 / 4 |
 | Images et délai avant mesure | `gui_cnc.py` `CALIB_SETTLE_FRAMES` / `CALIB_SETTLE_S` | 3 / 0,25 s |
 | Durée maximale | `gui_cnc.py` `CALIB_TIMEOUT_S` | 120 s |
-| Échelle de la caméra | réglages de détection `px_per_mm` | 54 px/mm |
+| Échelle de la caméra (alimente aussi le Jacobien hardcodé) | réglages de détection `px_per_mm` | 54 px/mm |
 
 Si le poinçon ne tombe pas sur l'œil après une calibration réussie, corriger
-les décalages dans `grille.py` : le centrage caméra, lui, ne dépend que de
-l'image.
+les offsets depuis la fenêtre **Options** (persistés dans `machine_params.json`) :
+le centrage caméra, lui, ne dépend que de l'image.
 
 ## Tests
 
@@ -273,9 +267,10 @@ python -m unittest discover -s tests -v
 - `test_liaison.py` : liaison avec un slave simulé (pertes de trames, STOP,
   homme mort, `UNHOME`…).
 - `test_grille.py` : positions des yeux, voisins, course.
-- `test_calibration.py` : calibration avec une caméra simulée tournée et en
-  miroir, du jeu en Y et du bruit ; échelle fausse, axe bloqué, œil trop loin,
-  détection instable.
+- `test_calibration.py` : calibration avec une caméra simulée, du jeu en Y et
+  du bruit ; œil trop loin, détection instable. Depuis le passage au Jacobien
+  hardcodé, l'orientation de la caméra doit correspondre à celle du montage
+  réel (X+ machine → X− image, Y+ machine → Y+ image).
 
 Dépendances des tests sur PC : `requirements-test.txt` (sans Picamera2 ni
 CustomTkinter).

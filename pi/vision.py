@@ -22,9 +22,11 @@ import numpy as np
 
 try:
     from picamera2 import Picamera2
+    from libcamera import Transform
 except ImportError:
     # Permet de lancer l'interface hors Raspberry Pi (tests sur PC).
     Picamera2 = None
+    Transform = None
 
 # ============================================================
 # CONFIGURATION FIXE
@@ -283,6 +285,113 @@ def draw_detection_zone(img, center, inner_r, outer_r):
 
 
 # ============================================================
+# RAFFINAGE DU CENTRE PAR LES TRAITS NOIRS
+# ============================================================
+# Barycentre pastille : biaisé par la bavure d'impression, le dégradé d'iris,
+# les bords dentelés. L'intersection des deux traits noirs orthogonaux qui
+# passent par l'œil est une référence sous-pixel beaucoup plus fiable.
+
+TRAIT_WINDOW_FACTOR = 2.0       # demi-fenêtre ≈ 2× rayon œil (fenêtre = 4r de côté)
+TRAIT_PASTILLE_MARGIN = 1.5     # masque pastille pour isoler les traits
+TRAIT_MIN_SPAN_FRACTION = 0.5   # pic trait doit couvrir ≥ 50 % de la fenêtre hors pastille
+TRAIT_MIN_CONTRAST = 3.0        # pic ≥ 3× le fond (sinon pas de trait net)
+TRAIT_MAX_HALF_WIDTH_PX = 20    # extension max du centroïde autour du pic (trait < 15 px)
+
+
+def _trait_centroid(counts, peak_idx):
+    """Centre du trait = centroïde des colonnes/lignes "denses" contiguës autour
+    du pic (niveau ≥ 50 % du max). Insensible à l'épaisseur du trait : un trait
+    de 1, 3 ou 5 px donne son vrai centre, pas son bord. Argmax + parabole, par
+    comparaison, biaise vers le premier pixel du plateau → saute visuellement
+    entre bord gauche / milieu / bord droit au gré du bruit."""
+    peak = float(counts[peak_idx])
+    if peak <= 0:
+        return float(peak_idx)
+    threshold = peak * 0.5
+    # Étend tant que la densité reste ≥ seuil, bornée à MAX_HALF_WIDTH autour
+    # du pic : un vrai trait fait < 15 px, au-delà ce sont des artefacts (texte
+    # d'annotation, bord de pastille mal masqué, autre œil) à ignorer.
+    left_bound = max(0, peak_idx - TRAIT_MAX_HALF_WIDTH_PX)
+    right_bound = min(len(counts) - 1, peak_idx + TRAIT_MAX_HALF_WIDTH_PX)
+    left = peak_idx
+    while left > left_bound and counts[left - 1] >= threshold:
+        left -= 1
+    right = peak_idx
+    while right < right_bound and counts[right + 1] >= threshold:
+        right += 1
+    indices = np.arange(left, right + 1, dtype=np.float64)
+    weights = counts[left:right + 1].astype(np.float64)
+    total = weights.sum()
+    if total <= 0:
+        return float(peak_idx)
+    return float((indices * weights).sum() / total)
+
+
+def refine_center_with_traits(frame_gray, cx_f, cy_f, radius_float):
+    """Affine le centre d'un œil en cherchant les deux traits noirs orthogonaux
+    de la grille qui passent par lui.
+
+    Retourne (cx, cy, "traits") si l'intersection est bien identifiée,
+    (cx_f, cy_f, "pastille") sinon : bord d'image, contraste insuffisant ou
+    saut incohérent (> rayon œil)."""
+    h, w = frame_gray.shape[:2]
+    half = int(round(radius_float * TRAIT_WINDOW_FACTOR))
+    if half < 4:
+        return cx_f, cy_f, "pastille"
+    cx_i, cy_i = int(round(cx_f)), int(round(cy_f))
+    x0 = cx_i - half
+    y0 = cy_i - half
+    x1 = cx_i + half + 1
+    y1 = cy_i + half + 1
+    if x0 < 0 or y0 < 0 or x1 > w or y1 > h:
+        return cx_f, cy_f, "pastille"
+
+    window = frame_gray[y0:y1, x0:x1]
+
+    # Otsu sur la fenêtre : sépare "sombre" (traits + pastille) du fond papier.
+    _, dark_bin = cv2.threshold(
+        window, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+
+    # Masque pastille : seuls les pixels sombres hors du disque appartiennent aux traits.
+    yy, xx = np.ogrid[:window.shape[0], :window.shape[1]]
+    pastille_r2 = (radius_float * TRAIT_PASTILLE_MARGIN) ** 2
+    pastille_mask = (xx - (cx_f - x0)) ** 2 + (yy - (cy_f - y0)) ** 2 < pastille_r2
+    dark_bin[pastille_mask] = 0
+
+    # Projections : argmax des sommes par colonne (trait vertical) et par ligne.
+    col_counts = np.count_nonzero(dark_bin, axis=0)
+    row_counts = np.count_nonzero(dark_bin, axis=1)
+
+    kx = int(np.argmax(col_counts))
+    ky = int(np.argmax(row_counts))
+
+    # Longueur utile d'une colonne ou ligne hors pastille (le trait peut y passer).
+    usable_h = max(1, window.shape[0] - 2 * int(radius_float * TRAIT_PASTILLE_MARGIN))
+    usable_w = max(1, window.shape[1] - 2 * int(radius_float * TRAIT_PASTILLE_MARGIN))
+    baseline_col = float(np.median(col_counts))
+    baseline_row = float(np.median(row_counts))
+
+    col_strong = (col_counts[kx] >= TRAIT_MIN_SPAN_FRACTION * usable_h
+                  and col_counts[kx] >= TRAIT_MIN_CONTRAST * (baseline_col + 1.0))
+    row_strong = (row_counts[ky] >= TRAIT_MIN_SPAN_FRACTION * usable_w
+                  and row_counts[ky] >= TRAIT_MIN_CONTRAST * (baseline_row + 1.0))
+    if not (col_strong and row_strong):
+        return cx_f, cy_f, "pastille"
+
+    sub_kx = _trait_centroid(col_counts, kx)
+    sub_ky = _trait_centroid(row_counts, ky)
+
+    new_cx = x0 + sub_kx
+    new_cy = y0 + sub_ky
+
+    # Garde-fou : un saut > rayon œil trahit un faux trait (poussière, autre œil).
+    if (new_cx - cx_f) ** 2 + (new_cy - cy_f) ** 2 > radius_float ** 2:
+        return cx_f, cy_f, "pastille"
+
+    return new_cx, new_cy, "traits"
+
+
+# ============================================================
 # DETECTION DES YEUX DANS LA ZONE
 # ============================================================
 
@@ -320,6 +429,8 @@ def detect_eyes(frame):
     if x1 <= x0 or y1 <= y0:
         return annotated, [], mask_view
 
+    # Image grise pleine résolution : sert au raffinage du centre par les traits noirs.
+    frame_gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     roi = frame[y0:y1, x0:x1]
     roi_center = (zx - x0, zy - y0)
 
@@ -395,7 +506,13 @@ def detect_eyes(frame):
         if circularity < p["min_circularity"]:
             continue
 
-        (_, _), radius_float = cv2.minEnclosingCircle(contour)
+        # fitEllipse donne un diamètre fidèle même avec des bumps résiduels des
+        # traits de grille (minEnclosingCircle surestime en mordant dessus).
+        if len(contour) >= 5:
+            (_, _), (ax1, ax2), _ = cv2.fitEllipse(contour)
+            radius_float = (ax1 + ax2) / 4.0
+        else:
+            (_, _), radius_float = cv2.minEnclosingCircle(contour)
         radius = int(round(radius_float))
         if not min_radius <= radius_float <= max_radius:
             continue
@@ -407,6 +524,11 @@ def detect_eyes(frame):
 
         cx_f = m["m10"] / m["m00"] + x0
         cy_f = m["m01"] / m["m00"] + y0
+
+        # Centre affiné par l'intersection des traits noirs orthogonaux qui
+        # passent par l'œil : bien plus précis que le barycentre de la pastille.
+        cx_f, cy_f, center_source = refine_center_with_traits(
+            frame_gray, cx_f, cy_f, radius_float)
 
         dx = cx_f - zx
         dy = cy_f - zy
@@ -426,17 +548,24 @@ def detect_eyes(frame):
             "centered": centered,
             "radius": radius,
             "diameter_mm": diameter_mm,
+            "center_source": center_source,
         })
 
         cv2.drawContours(annotated, [contour + (x0, y0)], -1,
                          color, 2, cv2.LINE_AA)
-        cv2.drawMarker(annotated, (cx, cy), color,
+        # Couleur de la croix centrale = source du centre : cyan traits, magenta pastille.
+        cross_color = (255, 255, 0) if center_source == "traits" else (255, 0, 255)
+        cv2.drawMarker(annotated, (cx, cy), cross_color,
                        markerType=cv2.MARKER_CROSS,
                        markerSize=16, thickness=2)
         cv2.putText(annotated,
-                    f"dx={dx:+.1f} dy={dy:+.1f} d={diameter_mm:.2f}mm c={circularity:.2f}",
+                    f"dx={dx:+.1f} dy={dy:+.1f} d={diameter_mm:.2f}mm c={circularity:.2f} [{center_source[0].upper()}]",
                     (cx + 10, cy - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.45,
                     COLOR_TEXT, 1, cv2.LINE_AA)
+        # Gros indicateur de source lisible en coin haut droit (diagnostic).
+        cv2.putText(annotated, center_source[0].upper(),
+                    (w - 80, 80), cv2.FONT_HERSHEY_SIMPLEX, 2.2,
+                    cross_color, 4, cv2.LINE_AA)
 
     eyes.sort(key=lambda e: e["distance"])
 
@@ -525,10 +654,12 @@ class CameraWorker:
         cam = None
         try:
             cam = Picamera2()
+            # Rotation 180 : camera montee tete-en-bas sur la machine.
             cam.configure(cam.create_video_configuration(
                 main={"size": self.size, "format": "RGB888"},
                 buffer_count=4,
                 controls={"FrameRate": self.frame_rate},
+                transform=Transform(hflip=1, vflip=1),
             ))
             cam.start()
             self._cam = cam

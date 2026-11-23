@@ -165,7 +165,7 @@ int main() {
 
   printf("Limites\n");
   CHECK(cmd(5, "MOVE,X+,200000") == "NAK,LIMIT");
-  CHECK(cmd(6, "MOVE,Y-,10000") == "NAK,LIMIT");  // sous AXIS_MIN_UM (-9,5 mm)
+  CHECK(cmd(6, "MOVE,Y-,14000") == "NAK,LIMIT");  // sous AXIS_MIN_UM (-11 mm)
 
   printf("Y negatif (1re ligne de la grille a -8,75 mm)\n");
   CHECK(cmd(10, "MOVE,Y-,8750") == "ACK");

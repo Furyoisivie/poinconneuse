@@ -139,10 +139,18 @@ class AutoCalibration:
         self.log.append(text)
 
     def start(self, eye):
-        self.last = eye["offset"]
-        self._note(f"départ : erreur {self.last[0]:+.1f} / {self.last[1]:+.1f} px")
-        self.phase = "prime_x"
-        return "move", [("X+", PROBE_UM)], "rattrapage du jeu en X"
+        # Jacobien directement déduit de px_per_mm : pas de phase de mesure
+        # (plus de MOVE d'étalonnage). MOVE X+ fait apparaître l'œil en X- dans
+        # l'image (axe camera X inversé par rapport au machine X), Y+ -> image Y+.
+        scale = self.px_per_mm / 1000.0  # px par µm
+        self.jx = (-scale, 0.0)
+        jy = (0.0, scale)
+        self.matrix = image_matrix(self.jx, jy, self.px_per_mm)
+        self._note("repère image hardcodé : X+ 1 mm = (+{s:.1f}, 0) px, Y+ 1 mm = (0, +{s:.1f}) px"
+                   .format(s=scale * 1000))
+        self._note(f"départ : erreur {eye['offset'][0]:+.1f} / {eye['offset'][1]:+.1f} px")
+        self.phase = "center"
+        return self._center_step(eye["offset"])
 
     def measure(self, eye):
         """Œil mesuré après les derniers MOVE (None pendant la compensation)."""
@@ -156,32 +164,8 @@ class AutoCalibration:
         if self.phase == "offset":
             self.phase = "done"
             return "done", self.summary()
-        offset = eye["offset"]
-
-        if self.phase == "prime_x":
-            self.last = offset
-            self.phase = "probe_x"
-            return "move", [("X+", PROBE_UM)], "mesure du repère image en X"
-        if self.phase == "probe_x":
-            self.jx = ((offset[0] - self.last[0]) / PROBE_UM, (offset[1] - self.last[1]) / PROBE_UM)
-            self.center_um[0] += 2 * PROBE_UM
-            self.last = offset
-            self.phase = "prime_y"
-            return "move", [("Y+", PROBE_UM)], "rattrapage du jeu en Y"
-        if self.phase == "prime_y":
-            self.last = offset
-            self.phase = "probe_y"
-            return "move", [("Y+", PROBE_UM)], "mesure du repère image en Y"
-        if self.phase == "probe_y":
-            jy = ((offset[0] - self.last[0]) / PROBE_UM, (offset[1] - self.last[1]) / PROBE_UM)
-            self.center_um[1] += 2 * PROBE_UM
-            self.matrix = image_matrix(self.jx, jy, self.px_per_mm)
-            self._note("repère image : X+ 1 mm = ({:+.1f}, {:+.1f}) px, Y+ 1 mm = ({:+.1f}, {:+.1f}) px"
-                       .format(self.jx[0] * 1000, self.jx[1] * 1000, jy[0] * 1000, jy[1] * 1000))
-            self.phase = "center"
-            return self._center_step(offset)
         if self.phase == "center":
-            return self._center_step(offset)
+            return self._center_step(eye["offset"])
         raise CalibrationError(f"étape inattendue : {self.phase}")
 
     def _center_step(self, offset):

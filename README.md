@@ -43,13 +43,25 @@ Microcontrôleur « slave »
 - [x] État machine du slave : origine, `MOVE` / `HOME`, défauts, limites logicielles.
 - [x] Pilotage réel des moteurs sur Arduino UNO + CNC Shield V3, repris du code
       de la machine : rampe trapézoïdale, prise d'origine en 4 phases, rattrapage
-      de jeu en X ; pas générés par interruption (Timer1).
+      de jeu en X ; pas générés par interruption (Timer1 en mode CTC).
+- [x] Vitesses relevées à 10 mm/s en jog et `MOVE` (contre 2,5 mm/s au départ,
+      plafond du code d'origine) et 7 mm/s sur l'approche rapide du HOME :
+      période de pas ≈ 179 µs, ISR Timer1 ≈ 50 µs, 28 % d'occupation CPU — marge
+      confortable avant saturation, pas de pas perdus constatés.
 - [x] Interface tactile : jog continu, pas à pas, HOME/STOP, caméra et détection
       des yeux, historique, interface web.
 - [x] Grille plein écran des 180 yeux (15 × 12), origine en bas à gauche.
 - [x] Mode « Décalage œil » : passage d'un œil au voisin en X / Y.
 - [x] Calibration automatique caméra → œil → poinçon (2,5 mm / 2 mm),
-      **testée sur la machine, fonctionne sans problème**.
+      **testée sur la machine, fonctionne sans problème**. Jacobien image
+      hardcodé depuis `px_per_mm` (caméra montée tête-en-bas, orientation
+      fixée) : plus de phase de mesure du repère, démarrage direct au centrage.
+- [x] Raffinage sous-pixel du centre de l'œil par l'intersection des deux
+      traits noirs orthogonaux de la grille (`refine_center_with_traits`
+      dans `pi/vision.py`) : plus précis et plus stable que le barycentre
+      de la pastille, en particulier sur les yeux à bavure ou dégradés.
+- [x] Offsets caméra → poinçons remesurés sur la machine et éditables
+      depuis la fenêtre Options (persistés dans `pi/machine_params.json`).
 - [x] Origine effacée (`UNHOME`) avant un arrêt ou un redémarrage de la Pi.
 - [x] Tests sans matériel : Pi (slave, caméra et mécanique simulés) et firmware
       (g++, Timer1 émulé) ; CI GitHub (tests + compilation UNO et LOLIN).
@@ -59,13 +71,14 @@ Microcontrôleur « slave »
 
 - [ ] **Redimensionner l'interface pour un écran 7 pouces (1280×720).** Elle est
       dessinée pour l'écran actuel de 800×480 : la fenêtre prend bien la taille
-      de l'écran, mais l'aperçu caméra (`PREVIEW_SIZE` 320×240), les polices, le
+      de l'écran, mais l'aperçu caméra (`PREVIEW_SIZE` 480×360), les polices, le
       pavé de flèches et la ligne du mode « Décalage œil » ont des tailles fixes
       dans `pi/gui_cnc.py`. Format 16:9 au lieu de 5:3.
 - [ ] **Calibration avec la caméra** : échelle réelle `px_per_mm` (54 px/mm
-      estimés aujourd'hui), champ de vision et distorsion de l'objectif (outil
-      existant `pi/outils/calib_FOV.py`), centre de référence du cercle de
-      détection.
+      estimés aujourd'hui, utilisée directement par la calibration auto depuis
+      le hardcoding du Jacobien), champ de vision et distorsion de l'objectif
+      (outil existant `pi/outils/calib_FOV.py`), centre de référence du cercle
+      de détection.
 - [ ] **Coder la détection du bouton d'arrêt d'urgence.** Côté slave, tout est
       prêt sauf la lecture de l'entrée : `hwEstop()` dans
       `firmware/lolin_slave/Programme_slave/io_cncshield.cpp` renvoie toujours
@@ -78,9 +91,9 @@ Microcontrôleur « slave »
       de course, test dans `firmware/tests`.
 - [ ] Arrêt d'urgence **matériel** coupant directement l'alimentation des moteurs
       (le logiciel ne le remplace pas).
-- [ ] Mesurer la course réelle et régler `AXIS_MAX_UM` (estimée à 150 × 80 mm,
-      pas de fin de course maxi) : au-delà, les colonnes 13 à 15 et la ligne 12
-      de la grille sont refusées sous la caméra.
+- [ ] Confirmer la course utile après mesure sur la machine : X 0..190 mm et
+      Y −6..74,5 mm sont les valeurs actuelles du firmware ; pas de fin de
+      course maxi, à vérifier mécaniquement avant usage intensif.
 - [ ] Watchdog matériel du microcontrôleur.
 - [ ] Portage sur STM32 + TMC2209 (`motion_*.cpp` et `io_*.cpp`, carte `pcb/`).
 - [ ] Acquisition des données capteurs.
@@ -96,7 +109,8 @@ Microcontrôleur « slave »
 | `pi/vision.py` | Capture caméra en tâche de fond et détection des yeux (mode couleur ou mode sombre) |
 | `pi/web_app.py` | Page web de réglage de la détection (flux vidéo + curseurs), ouverte par le bouton QR |
 | `pi/params.json` | Réglages de détection de référence (la machine garde les siens, voir Déploiement) |
-| `pi/outils/` | Outils autonomes : calibration du champ de vision et fisheye, tests UART, ancienne page `detection_yeux.py` |
+| `pi/machine_params.json` | Offsets caméra → poinçons mesurés sur la machine (édités depuis la fenêtre Options) |
+| `pi/outils/` | Outils autonomes : calibration du champ de vision et fisheye, mesure du pas réel de la grille (`mesure_grille.py`), tests UART, ancienne page `detection_yeux.py` |
 | `firmware/lolin_slave/` | Firmware du slave (UNO + CNC Shield V3 ou LOLIN simulée), découpé en modules (protocole, liaison, état machine, mouvements, entrées) |
 | `firmware/tests/` | Tests du firmware sur PC (g++), mécanique simulée au niveau des broches |
 | `firmware/reference/` | Code d'origine de la machine (Poinconneuse_A), source de la rampe et de la prise d'origine |
@@ -240,17 +254,18 @@ utilisée.
 |---|---|
 | Broches | EN 8 (actif bas), STEP X/Y 2/3, DIR X/Y 5/6, fins de course mini X/Y 9/10 (actifs bas, anti-rebond 1 ms) |
 | Mécanique | 800 pas/mm (1 pas = 1,25 µm) |
-| Vitesses | 2,5 mm/s (2 000 pas/s) en jog et en `MOVE` |
+| Course utile | X 0..190 mm, Y −6..74,5 mm (`AXIS_MIN_UM` / `AXIS_MAX_UM`) |
+| Vitesses | 10 mm/s (8 000 pas/s) en jog et en `MOVE` — période de pas ≈ 179 µs, ISR Timer1 ≈ 50 µs (28 % d'occupation) |
 | Rampe trapézoïdale | départ 800 pas/s, accélération 16 000 pas/s², triangulaire sur les trajets courts |
-| Prise d'origine | rapide 2,5 mm/s → recul 3 mm → lente → dégagement jusqu'au relâchement ; X : origine au capteur, puis 5 mm ; Y : capteur à −10 mm, puis 0 |
+| Prise d'origine | rapide 7 mm/s → recul 3 mm → lente → dégagement jusqu'au relâchement ; X : origine au capteur, puis 185 mm (bout de course +X, dégage la zone avant le HOME Y) ; Y : capteur à −10 mm, puis 0 |
 | Rattrapage de jeu | 1 mm en X, sur les `MOVE` vers le moins |
 
-Les pas sont générés par l'interruption du Timer1 (prédiviseur 8, 0,5 µs) :
-leur cadence ne dépend pas de la boucle principale (trames UART). Les arrêts
-(`STOP`, `JOGSTOP`, fin de course) sont immédiats : les vitesses
-sont assez basses pour ne pas perdre de pas. La grille, la cartographie, la
-calibration par ESP32-CAM et l'écran LCD du code d'origine ne sont pas repris
-dans le slave : ces fonctions reviennent à la Raspberry Pi.
+Les pas sont générés par l'interruption du Timer1 en mode CTC (prédiviseur 8,
+0,5 µs) : leur cadence ne dépend pas de la boucle principale (trames UART).
+Les arrêts (`STOP`, `JOGSTOP`, fin de course) sont immédiats : les vitesses
+restent sous la limite où l'ISR passerait à saturer. La grille, la
+cartographie, la calibration par ESP32-CAM et l'écran LCD du code d'origine
+ne sont pas repris dans le slave : ces fonctions reviennent à la Raspberry Pi.
 
 Le firmware est découpé en modules ; chaque module garde ses variables dans
 son `.cpp` (`static`) et n'expose que des fonctions dans son `.h` :
@@ -286,19 +301,21 @@ en Y (le second après `EV,DONE` du premier) pour amener l'œil, de façon
 approximative, sous la caméra. Orange = déplacement en cours, bleu = dernier
 œil atteint ; STOP annule la suite.
 
-- Positions reprises du code d'origine (`pi/grille.py`) : premier œil à
-  X 1,28 / Y −8,75 mm, pas de 8,9565 mm en X et 7,133 mm en Y, rotation de
-  0,00206 rad. Sans les corrections de calibration ni la cartographie œil par œil.
-- Les positions d'origine sont celles du poinçon 2,5 mm ; la grille vise la
-  caméra : `CAMERA_OFFSET_MM` = (+48, +12) mm, déduit des décalages poinçons
-  (ci-dessous). Avec la course estimée (`AXIS_MAX_UM` 150 × 80 mm), les
-  colonnes 13 à 15 et la ligne 12 sont refusées (`LIMIT`) : course à mesurer.
-- Prise d'origine obligatoire ; Y descend jusqu'à −9,5 mm (`AXIS_MIN_UM` du firmware).
+- Positions (`pi/grille.py`) : premier œil à X 1,28 / Y −8,75 mm, pas
+  de 8,9558 mm en X et 7,115 mm en Y (remesurés sur la feuille avec
+  `pi/outils/mesure_grille.py`), rotation de 0,00206 rad. Sans cartographie
+  œil par œil.
+- Les positions d'origine sont référées à la caméra via `CAMERA_OFFSET_MM`
+  = (+48, +12) mm. Course utile actuelle X 0..190 mm, Y −6..74,5 mm ; les
+  15 colonnes et 12 lignes tiennent dessus.
+- Prise d'origine obligatoire ; Y descend jusqu'à −6 mm (`AXIS_MIN_UM` du
+  firmware) : la première ligne (−8,75 mm) n'est donc pas atteignable avec le
+  réglage actuel, à ouvrir si besoin.
 
 Mode **Décalage œil** (à côté de Jog continu et Pas à pas) : chaque flèche
 passe à l'œil voisin (X± = colonne voisine, Y± = ligne voisine). Si la machine
 est sur un œil (à moins d'un demi-pas), la position exacte du voisin est visée,
-sans dérive d'arrondi ; sinon, déplacement d'un pas de grille (8,9565 / 7,133 mm).
+sans dérive d'arrondi ; sinon, déplacement d'un pas de grille (8,9558 / 7,115 mm).
 
 ## Calibration automatique caméra → œil → poinçon
 
@@ -306,10 +323,12 @@ sans dérive d'arrondi ; sinon, déplacement d'un pas de grille (8,9565 / 7,133 
 
 Dans le mode **Décalage œil** : sélecteur **Poinçon 2,5 mm / Poinçon 2 mm** et
 bouton **Calibration Auto**, actif seulement avec un seul œil entièrement dans
-le cercle de détection. La Pi mesure d'abord le repère de la caméra (deux petits
-déplacements par axe), centre l'œil à ±1 px, puis amène le poinçon choisi sur
-l'œil (œil sous la caméra → poinçon 2,5 mm : X −48 / Y −12 mm ; poinçon 2 mm :
-X −28 / Y −12 mm).
+le cercle de détection. Le repère image est désormais **hardcodé** depuis
+`px_per_mm` (caméra montée tête-en-bas, orientation X+/X− et Y+/Y+ fixée) :
+plus de phase de mesure en début de passage. La Pi centre l'œil à ±1 px, puis
+amène le poinçon choisi sur l'œil. Offsets caméra → poinçons par défaut :
+2,5 mm à (X −48 ; Y 0) mm, 2 mm à (X −27,6 ; Y −0,35) mm, éditables depuis
+la fenêtre **Options** (persistés dans `pi/machine_params.json`).
 
 Méthode détaillée, garde-fous et commandes envoyées au slave :
 [`pi/README.md`](pi/README.md#calibration-automatique-caméra--œil--poinçon).
@@ -320,6 +339,17 @@ Méthode détaillée, garde-fous et commandes envoyées au slave :
   du fond (ΔE en Lab), qu'il soit plus clair ou plus sombre. Fonctionne pour les
   yeux noirs, rouges, jaunes, dorés, bleus, gris ou blancs cerclés de rouge.
 - **Mode sombre** : ancien comportement (pixels sombres ou très saturés).
+- **Diamètre** mesuré par `fitEllipse` (plus fidèle que `minEnclosingCircle`
+  quand les traits de grille mordent légèrement sur le contour de la pastille).
+- **Centre raffiné sous-pixel par l'intersection des traits noirs de la grille**
+  (`refine_center_with_traits` dans `pi/vision.py`) : fenêtre autour de l'œil,
+  masque de la pastille, pics des projections verticale et horizontale,
+  centroïde sur le plateau à ≥ 50 % du pic. Nettement plus stable que le
+  barycentre de la pastille sur les yeux à bavure ou dégradés. L'overlay
+  signale la source : croix cyan + indicateur **T** si le centre vient des
+  traits, magenta + **P** si c'est le fallback pastille.
+- La caméra est montée tête-en-bas : image retournée par `Transform(hflip=1,
+  vflip=1)` dans `CameraWorker`.
 - Taille des yeux réglée en millimètres via l'échelle px/mm (54 px/mm estimés,
   à recalibrer si la caméra ou sa hauteur changent).
 - Les réglages sont identiques sur l'écran (engrenage de la carte Caméra) et

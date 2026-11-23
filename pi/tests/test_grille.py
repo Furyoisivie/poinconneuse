@@ -9,8 +9,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import grille  # noqa: E402
 
 # Course utile du slave (AXIS_MIN_UM / AXIS_MAX_UM du firmware), en mm.
-COURSE_X_MM = (0.0, 150.0)
-COURSE_Y_MM = (-9.5, 80.0)
+COURSE_X_MM = (0.0, 190.0)
+COURSE_Y_MM = (-6.0, 74.5)
 
 
 class TestGrille(unittest.TestCase):
