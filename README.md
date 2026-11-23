@@ -62,6 +62,13 @@ Microcontrôleur « slave »
       de la pastille, en particulier sur les yeux à bavure ou dégradés.
 - [x] Offsets caméra → poinçons remesurés sur la machine et éditables
       depuis la fenêtre Options (persistés dans `pi/machine_params.json`).
+- [x] **Logiciel installé sur l'écran 7 pouces DSI** (720×1280 Goodix, basculé en
+      paysage via Xorg et matrice `libinput` — `deploy/40-dsi-rotation.conf`) :
+      la Pi démarre directement sur l'interface en mode kiosk.
+- [x] **Arrêt d'urgence logiciel en place** : état `ESTOP` géré par le slave
+      (arrêt immédiat, drivers coupés, `EV,FAULT,ESTOP`, `RESET` refusé tant
+      que le bouton est enfoncé) et affichage côté Pi. Reste à câbler le bouton
+      physique au slave (TODO ci-dessous).
 - [x] Origine effacée (`UNHOME`) avant un arrêt ou un redémarrage de la Pi.
 - [x] Tests sans matériel : Pi (slave, caméra et mécanique simulés) et firmware
       (g++, Timer1 émulé) ; CI GitHub (tests + compilation UNO et LOLIN).
@@ -69,22 +76,22 @@ Microcontrôleur « slave »
 <a id="todo"></a>
 **TODO** (dans l'ordre, avant la fin du PCB)
 
-- [ ] **Redimensionner l'interface pour un écran 7 pouces (1280×720).** Elle est
-      dessinée pour l'écran actuel de 800×480 : la fenêtre prend bien la taille
-      de l'écran, mais l'aperçu caméra (`PREVIEW_SIZE` 480×360), les polices, le
-      pavé de flèches et la ligne du mode « Décalage œil » ont des tailles fixes
-      dans `pi/gui_cnc.py`. Format 16:9 au lieu de 5:3.
-- [ ] **Calibration avec la caméra** : échelle réelle `px_per_mm` (54 px/mm
-      estimés aujourd'hui, utilisée directement par la calibration auto depuis
-      le hardcoding du Jacobien), champ de vision et distorsion de l'objectif
-      (outil existant `pi/outils/calib_FOV.py`), centre de référence du cercle
-      de détection.
-- [ ] **Coder la détection du bouton d'arrêt d'urgence.** Côté slave, tout est
-      prêt sauf la lecture de l'entrée : `hwEstop()` dans
-      `firmware/lolin_slave/Programme_slave/io_cncshield.cpp` renvoie toujours
-      `false`. L'état machine gère déjà le défaut `ESTOP` (arrêt, drivers
-      coupés, `EV,FAULT,ESTOP`, `RESET` refusé tant que le bouton est enfoncé)
-      et la Pi l'affiche. À faire : choisir une broche libre du CNC Shield
+- [ ] **Intégrer la calibration intrinsèque de la caméra dans la chaîne de
+      production.** L'outil `pi/outils/calib_FOV.py` sait déjà faire la
+      calibration par mire échiquier (matrice intrinsèque, coefficients de
+      distorsion, FOV, sauvegarde dans `camera_calibration.npz`) mais il tourne
+      à part, sur port 8001, et n'est pas branché au flux de `pi/vision.py`.
+      Reste à : (1) appliquer la correction de distorsion sur le flux temps
+      réel, (2) remplacer le `px_per_mm` manuel (54 px/mm estimés aujourd'hui,
+      curseur dans les réglages de détection) par une valeur issue de la
+      calibration, puisqu'elle alimente directement le Jacobien de la
+      calibration auto, (3) utiliser le centre image optique comme centre de
+      référence du cercle de détection.
+- [ ] **Câbler le bouton physique d'arrêt d'urgence au slave.** Le traitement
+      côté firmware est en place (défaut `ESTOP`, `RESET` refusé bouton
+      enfoncé), seule la lecture de l'entrée reste à coder : `hwEstop()` dans
+      `firmware/lolin_slave/Programme_slave/io_cncshield.cpp` renvoie encore
+      toujours `false`. À faire : choisir une broche libre du CNC Shield
       (A3 ou D12 : inutilisées par le firmware actuel, ex-liaison ESP32-CAM du
       code d'origine, vérifier qu'elles ne sont plus câblées), contact NF en
       `INPUT_PULLUP` (fil coupé = arrêt d'urgence), anti-rebond comme les fins
