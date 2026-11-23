@@ -118,7 +118,7 @@ Microcontrôleur « slave »
 | `pi/web_app.py` | Page web de réglage de la détection (flux vidéo + curseurs), ouverte par le bouton QR |
 | `pi/params.json` | Réglages de détection de référence (la machine garde les siens, voir Déploiement) |
 | `pi/machine_params.json` | Offsets caméra → poinçons mesurés sur la machine (édités depuis la fenêtre Options) |
-| `pi/outils/` | Outils autonomes : calibration du champ de vision et fisheye, mesure du pas réel et de l'angle θ de la grille (`mesure_grille.py`, 8 yeux + régression linéaire), tests UART, ancienne page `detection_yeux.py` |
+| `pi/outils/` | Outils autonomes : calibration du champ de vision et fisheye (`calib_FOV.py`, `web_stream.py`), mesure du pas réel et de l'angle θ de la grille (`mesure_grille.py`, 8 yeux + régression linéaire), ancienne page web de détection (`detection_yeux.py` + `camera.py`, conservée pour comparaison) |
 | `prise de vue beta/` | Snapshots de debug du raffinage sous-pixel par les traits noirs (contexte dans le [README du dossier](prise%20de%20vue%20beta/README.md)) |
 | `firmware/lolin_slave/` | Firmware du slave (UNO + CNC Shield V3 ou LOLIN simulée), découpé en modules (protocole, liaison, état machine, mouvements, entrées) |
 | `firmware/tests/` | Tests du firmware sur PC (g++), mécanique simulée au niveau des broches |
@@ -126,6 +126,7 @@ Microcontrôleur « slave »
 | `pcb/` | Projet KiCad de la carte de commande (STM32, TMC2209, E/S, alimentation) et nomenclatures |
 | `deploy/` | Script de déploiement vers la Pi et service systemd de l'interface |
 | `Interface/` | Captures des 7 vues de l'écran tactile + [README comportemental](Interface/README.md) (ce que chaque bouton fait, trames UART envoyées, prérequis, garde-fous) |
+| [`sources_decalage.md`](sources_decalage.md) | Liste exhaustive des causes suspectées du décalage résiduel poinçon ↔ œil (vision, feuille, modèle de grille, référentiel caméra↔poinçon, exécution), avec ordre de grandeur et piste de vérification pour chacune |
 
 ## Liaison UART Pi ↔ slave (115 200 bauds)
 
@@ -213,9 +214,6 @@ Tests sans matériel (slave simulé, pertes de trames injectées), depuis `pi/` 
 ```bash
 python -m unittest discover -s tests -v
 ```
-
-Les scripts `pi/outils/test_uart_*.py` utilisent l'ancien protocole (texte
-brut à 9600 bauds) et ne fonctionnent plus avec ce firmware.
 
 ## Déploiement sur la Raspberry Pi
 

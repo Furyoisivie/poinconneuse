@@ -16,7 +16,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SSH=(ssh -C -o BatchMode=yes -o ConnectTimeout=10)
 
 FILES=(gui_cnc.py grille.py calibration.py vision.py web_app.py protocol.py slave_link.py
-       outils/calib_FOV.py outils/test_uart_cnc.py outils/test_uart_reception.py
+       outils/calib_FOV.py outils/mesure_grille.py
        outils/detection_yeux.py outils/camera.py outils/web_stream.py)
 
 upload() {
