@@ -117,7 +117,8 @@ Microcontrôleur « slave »
 | `pi/web_app.py` | Page web de réglage de la détection (flux vidéo + curseurs), ouverte par le bouton QR |
 | `pi/params.json` | Réglages de détection de référence (la machine garde les siens, voir Déploiement) |
 | `pi/machine_params.json` | Offsets caméra → poinçons mesurés sur la machine (édités depuis la fenêtre Options) |
-| `pi/outils/` | Outils autonomes : calibration du champ de vision et fisheye, mesure du pas réel de la grille (`mesure_grille.py`), tests UART, ancienne page `detection_yeux.py` |
+| `pi/outils/` | Outils autonomes : calibration du champ de vision et fisheye, mesure du pas réel et de l'angle θ de la grille (`mesure_grille.py`, 8 yeux + régression linéaire), tests UART, ancienne page `detection_yeux.py` |
+| `prise de vue beta/` | Snapshots de debug du raffinage sous-pixel par les traits noirs (contexte dans le [README du dossier](prise%20de%20vue%20beta/README.md)) |
 | `firmware/lolin_slave/` | Firmware du slave (UNO + CNC Shield V3 ou LOLIN simulée), découpé en modules (protocole, liaison, état machine, mouvements, entrées) |
 | `firmware/tests/` | Tests du firmware sur PC (g++), mécanique simulée au niveau des broches |
 | `firmware/reference/` | Code d'origine de la machine (Poinconneuse_A), source de la rampe et de la prise d'origine |
@@ -312,6 +313,14 @@ approximative, sous la caméra. Orange = déplacement en cours, bleu = dernier
   de 8,9558 mm en X et 7,115 mm en Y (remesurés sur la feuille avec
   `pi/outils/mesure_grille.py`), rotation de 0,00206 rad. Sans cartographie
   œil par œil.
+- **Angle θ de la grille par rapport à l'axe X mesuré après HOME** avec
+  `pi/outils/mesure_grille.py --n 8` : la Pi se place sur le premier œil d'une
+  ligne, enchaîne 8 centrages caméra (via `AutoCalibration` en phase *center*
+  seulement, pas de descente poinçon), lit la position machine réelle à chaque
+  œil, puis fait une régression linéaire Y = f(X). La pente donne
+  θ = atan(slope). Le résultat (0,00206 rad ≈ 0,12°) est injecté dans
+  `ANGLE_RAD` de `grille.py`. Service `cnc_kiosk` à arrêter le temps de la
+  mesure (port série + caméra libres).
 - Les positions d'origine sont référées à la caméra via `CAMERA_OFFSET_MM`
   = (+48, +12) mm. Course utile actuelle X 0..190 mm, Y −6..74,5 mm ; les
   15 colonnes et 12 lignes tiennent dessus.
