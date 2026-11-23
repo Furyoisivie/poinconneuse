@@ -49,7 +49,8 @@ Microcontrôleur « slave »
       période de pas ≈ 179 µs, ISR Timer1 ≈ 50 µs, 28 % d'occupation CPU — marge
       confortable avant saturation, pas de pas perdus constatés.
 - [x] Interface tactile : jog continu, pas à pas, HOME/STOP, caméra et détection
-      des yeux, historique, interface web.
+      des yeux, historique, interface web. Captures et comportement détaillé
+      de chaque vue dans [`Interface/`](Interface/README.md).
 - [x] Grille plein écran des 180 yeux (15 × 12), origine en bas à gauche.
 - [x] Mode « Décalage œil » : passage d'un œil au voisin en X / Y.
 - [x] Calibration automatique caméra → œil → poinçon (2,5 mm / 2 mm),
@@ -124,6 +125,7 @@ Microcontrôleur « slave »
 | `firmware/reference/` | Code d'origine de la machine (Poinconneuse_A), source de la rampe et de la prise d'origine |
 | `pcb/` | Projet KiCad de la carte de commande (STM32, TMC2209, E/S, alimentation) et nomenclatures |
 | `deploy/` | Script de déploiement vers la Pi et service systemd de l'interface |
+| `Interface/` | Captures des 7 vues de l'écran tactile + [README comportemental](Interface/README.md) (ce que chaque bouton fait, trames UART envoyées, prérequis, garde-fous) |
 
 ## Liaison UART Pi ↔ slave (115 200 bauds)
 
