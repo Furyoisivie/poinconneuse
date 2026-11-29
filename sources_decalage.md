@@ -291,32 +291,16 @@ grille et la référence caméra → poinçon.
   3 frames caméra servent déjà de temporisation pour la calibration,
   mais pas pour la grille).
 
-### 5.4 Flexion de la structure / porte-outil
-- **Cause** : la tête d'impact exerce une force verticale ; si le bâti
-  fléchit, le point d'impact réel est décalé par rapport à la position
-  logique.
-- **Ordre** : dépend fortement du poinçon et de la force — à mesurer.
-- **Détection** : poinçonner sur une feuille avec le poinçon chargé vs.
-  sans charge.
-- **Mitigation** : renforcer la structure, ou ajuster les offsets après
-  étalonnage avec poinçon chargé.
+### Causes écartées (flexion, alignement, usure du poinçon)
+- **Alignement poinçon / axe Z** : le poinçon est aligné à la verticale,
+  sinon il ne glisserait pas dans la matrice (jeu poinçon/matrice de 6 à
+  22 µm).
+- **Flexion de la structure** : pas de déformation lors du poinçonnage
+  vu la faible force à appliquer.
+- **Usure du poinçon** : pas ou très peu ébréché, il a encore très peu
+  coupé.
 
-### 5.5 Alignement poinçon / axe Z
-- **Cause** : si le poinçon n'est pas monté strictement vertical, le
-  centre d'impact est décalé par rapport au centre du porte-outil.
-- **Ordre** : 1° d'inclinaison × hauteur du poinçon ≈ 100 à 500 µm.
-- **Détection** : poinçonner sur une feuille test alignée avec une
-  règle.
-- **Mitigation** : montage micrométrique du poinçon, cales d'alignement.
-
-### 5.6 Usure du poinçon
-- **Cause** : une pointe de poinçon ébréchée ou décentrée n'impacte plus
-  au milieu géométrique de son corps.
-- **Ordre** : 10 à 100 µm selon l'état.
-- **Mitigation** : inspection régulière au binoculaire, remplacement
-  programmé.
-
-### 5.7 Résolution de la position retournée par le heartbeat
+### 5.4 Résolution de la position retournée par le heartbeat
 - **Cause** : le heartbeat renvoie `x_µm`, `y_µm` en entier. La position
   interne du slave est en pas (1,25 µm), convertie en µm par
   arrondi : la Pi peut lire une position « fausse » d'un pas (< 1 µm).
