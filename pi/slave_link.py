@@ -86,6 +86,7 @@ class SlaveLink:
         self._outbox = collections.deque()
         self._pending = {}
         self._motion = {}             # seq -> nom des MOVE/HOME en cours
+        self._motion_waiters = {}     # seq -> waiter synchrone (move_and_wait)
         self._hb_sent = {}
         self._rx = bytearray()
         self._seq = 0
@@ -170,6 +171,30 @@ class SlaveLink:
         self._jog_dir = None
         self._queue(name, "MOVE", (direction, int(micrometers)), tries=3)
 
+    def move_and_wait(self, direction, micrometers, timeout=15.0, stop_event=None):
+        """Envoie un MOVE et attend son EV,DONE (ou NAK/EV,ABORTED/timeout).
+        Ne consomme pas `events` (utilisable depuis web_app sans gêner la GUI).
+        Retourne (ok: bool, detail: str)."""
+        if direction not in DIRECTIONS:
+            raise ValueError(direction)
+        name = f"MOVE {direction} {micrometers} µm"
+        if self._refuse_incompatible(name):
+            return False, "firmware incompatible"
+        if not self.running:
+            return False, "liaison série indisponible"
+        waiter = {"event": threading.Event(), "ok": False, "detail": ""}
+        self._jog_dir = None
+        self._queue(name, "MOVE", (direction, int(micrometers)), tries=3, waiter=waiter)
+        deadline = time.monotonic() + timeout
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False, f"délai dépassé ({timeout:g} s)"
+            if waiter["event"].wait(min(0.05, remaining)):
+                return waiter["ok"], waiter["detail"]
+            if stop_event is not None and stop_event.is_set():
+                return False, "arrêt demandé"
+
     def home(self):
         if self._refuse_incompatible("HOME"):
             return
@@ -218,11 +243,19 @@ class SlaveLink:
             return True
         return False
 
-    def _queue(self, name, cmd, args, tries, interval=None, priority=False):
+    @staticmethod
+    def _resolve_waiter(waiter, ok, detail=""):
+        if waiter is not None and not waiter["event"].is_set():
+            waiter["ok"] = ok
+            waiter["detail"] = detail
+            waiter["event"].set()
+
+    def _queue(self, name, cmd, args, tries, interval=None, priority=False, waiter=None):
         if self._ser is None:
+            self._resolve_waiter(waiter, False, "liaison série indisponible")
             self._emit("result", name, False, "liaison série indisponible")
             return
-        item = (name, cmd, args, tries, interval or self.ack_timeout)
+        item = (name, cmd, args, tries, interval or self.ack_timeout, waiter)
         if priority:
             self._outbox.appendleft(item)
         else:
@@ -255,12 +288,12 @@ class SlaveLink:
             self._set_online(False, f"erreur d'écriture ({exc})")
             return False
 
-    def _send(self, name, cmd, args, tries, interval, now):
+    def _send(self, name, cmd, args, tries, interval, now, waiter=None):
         seq = self._next_seq()
         frame = protocol.encode(seq, cmd, *args)
         self._pending[seq] = {
             "name": name, "cmd": cmd, "args": args, "frame": frame, "sent": now,
-            "tries": 1, "max_tries": tries, "interval": interval,
+            "tries": 1, "max_tries": tries, "interval": interval, "waiter": waiter,
         }
         self._write(frame)
 
@@ -271,14 +304,15 @@ class SlaveLink:
 
             # Commandes en attente (STOP en tête de file).
             while self._outbox:
-                name, cmd, args, tries, interval = self._outbox.popleft()
+                name, cmd, args, tries, interval, waiter = self._outbox.popleft()
                 if cmd in ("STOP", "JOGSTOP"):
                     # Un STOP rend caduc tout renvoi de JOG/MOVE encore en attente.
                     for seq in [s for s, p in self._pending.items() if p["cmd"] in ("JOG", "MOVE")]:
                         cancelled = self._pending.pop(seq)
                         if cancelled["cmd"] == "MOVE":
+                            self._resolve_waiter(cancelled.get("waiter"), False, "annulé par l'arrêt")
                             self._emit("result", cancelled["name"], False, "annulé par l'arrêt")
-                self._send(name, cmd, args, tries, interval, now)
+                self._send(name, cmd, args, tries, interval, now, waiter=waiter)
 
             self._retransmit(now)
 
@@ -371,6 +405,10 @@ class SlaveLink:
             return
         if ok and pending["cmd"] in MOTION_COMMANDS:
             self._motion[frame.seq] = pending["name"]
+            if pending.get("waiter") is not None:
+                self._motion_waiters[frame.seq] = pending["waiter"]
+        elif not ok:
+            self._resolve_waiter(pending.get("waiter"), False, detail)
         if ok and pending["cmd"] == "UNHOME":
             self._unhome_ack.set()
         self._emit("result", pending["name"], ok, detail)
@@ -399,19 +437,26 @@ class SlaveLink:
             except (IndexError, ValueError):
                 return
             name = self._motion.pop(seq, None)
+            waiter = self._motion_waiters.pop(seq, None)
             if name is None:
                 # ACK perdu, mais le mouvement a bien commencé puis s'est terminé.
                 pending = self._pending.pop(seq, None)
                 if pending is None or pending["cmd"] not in MOTION_COMMANDS:
                     return
                 name = pending["name"]
+                waiter = pending.get("waiter")
                 self._emit("result", name, True, "")
             ok = code == "DONE"
-            self._emit("done", name, ok, "" if ok else "interrompu")
+            detail = "" if ok else "interrompu"
+            self._resolve_waiter(waiter, ok, detail)
+            self._emit("done", name, ok, detail)
             return
         if code == "BOOT":
             # Slave redémarré (peut-être reflashé) : nouvelle vérification.
             self._motion.clear()
+            for waiter in self._motion_waiters.values():
+                self._resolve_waiter(waiter, False, "redémarrage du slave")
+            self._motion_waiters.clear()
             self._request_version()
         self._emit("event", code, list(args))
 
@@ -446,6 +491,7 @@ class SlaveLink:
                     continue  # redemandé à la prochaine connexion
                 if p["cmd"] != "JOG":
                     self.stats["timeouts"] += 1
+                    self._resolve_waiter(p.get("waiter"), False, "pas de réponse du slave")
                     self._emit("result", p["name"], False, "pas de réponse du slave")
                 continue
             # Renvoi à l'identique (même seq) : le slave ne rejoue pas la commande.
@@ -476,4 +522,7 @@ class SlaveLink:
             for name in self._motion.values():
                 self._emit("done", name, False, "liaison perdue")
             self._motion.clear()
+            for waiter in self._motion_waiters.values():
+                self._resolve_waiter(waiter, False, "liaison perdue")
+            self._motion_waiters.clear()
         self._emit("link", online, reason)

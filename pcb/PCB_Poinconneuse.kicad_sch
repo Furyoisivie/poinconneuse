@@ -309,16 +309,6 @@
 	)
 	(wire
 		(pts
-			(xy 203.2 55.88) (xy 228.6 55.88)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "364ca097-52fd-43b7-8c11-92c832bc5d04")
-	)
-	(wire
-		(pts
 			(xy 81.28 109.22) (xy 83.82 109.22)
 		)
 		(stroke
@@ -346,16 +336,6 @@
 			(type default)
 		)
 		(uuid "4cf685b4-38d7-4c28-8ff5-a54dcb7fbad2")
-	)
-	(wire
-		(pts
-			(xy 203.2 58.42) (xy 228.6 58.42)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "554d8724-2efb-4f52-9324-5ebe68d760da")
 	)
 	(wire
 		(pts
@@ -596,26 +576,6 @@
 			(type default)
 		)
 		(uuid "c2f97a4c-9091-4db6-8bff-3ffab8e4753b")
-	)
-	(wire
-		(pts
-			(xy 203.2 60.96) (xy 228.6 60.96)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "c4f518af-6241-483c-9beb-4f6b03a3dce4")
-	)
-	(wire
-		(pts
-			(xy 203.2 53.34) (xy 228.6 53.34)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "c6af16bf-425e-4c33-aabf-dd91d032eeb1")
 	)
 	(wire
 		(pts
@@ -1483,46 +1443,6 @@
 				(justify right)
 			)
 		)
-		(pin "STEP_OPT" output
-			(at 203.2 53.34 0)
-			(uuid "a9ef2c1a-818e-4bae-8033-831cf76edd62")
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify right)
-			)
-		)
-		(pin "DIR_OPT" output
-			(at 203.2 55.88 0)
-			(uuid "11d6d883-7ec1-4ff2-b51f-ab5e374dc9f0")
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify right)
-			)
-		)
-		(pin "EN_OPT" output
-			(at 203.2 58.42 0)
-			(uuid "ce60e38b-d0c0-45b4-a321-f052d358e151")
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify right)
-			)
-		)
-		(pin "DIAG_OPT" input
-			(at 203.2 60.96 0)
-			(uuid "176229e7-316a-4d4f-807c-0687ce2c7c2a")
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify right)
-			)
-		)
 		(pin "TMC_UART_TX" output
 			(at 203.2 63.5 0)
 			(uuid "1e5ac876-cbfa-4fe3-a623-db2ec9b2d31d")
@@ -1988,46 +1908,6 @@
 		(pin "DIAG_Y" output
 			(at 228.6 50.8 180)
 			(uuid "55caac73-389d-4a71-8ac1-5971b86dafde")
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(pin "STEP_OPT" input
-			(at 228.6 53.34 180)
-			(uuid "9c5c65da-e496-43e5-8826-660dc36db933")
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(pin "DIR_OPT" input
-			(at 228.6 55.88 180)
-			(uuid "a64184a3-4dba-4752-b44e-3b86e43f3d19")
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(pin "EN_OPT" input
-			(at 228.6 58.42 180)
-			(uuid "6798c767-fa81-4e95-9ece-171556100a63")
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(pin "DIAG_OPT" output
-			(at 228.6 60.96 180)
-			(uuid "41b1fbe1-8355-46ba-9edd-f6033b2de8d2")
 			(effects
 				(font
 					(size 1.27 1.27)

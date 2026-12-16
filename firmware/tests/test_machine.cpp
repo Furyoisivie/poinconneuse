@@ -116,19 +116,45 @@ int main() {
   CHECK(runUntil("EV,DONE,2", 200));
   printf("  %s", Serial.out.c_str()); Serial.out.clear();
   status();
-  CHECK(motionPosition(0) == HOME_END_UM[0]);
-  CHECK(motionPosition(1) == HOME_END_UM[1]);
+  CHECK(motionPositionUm(0) == HOME_END_UM[0]);
+  CHECK(motionPositionUm(1) == HOME_END_UM[1]);
 #if !SLAVE_SIMULATION
   printf("  phys X=%ld pas, Y=%ld pas\n", phys[0], phys[1]);
   CHECK(labs(phys[0] - (5 + 4000)) <= 2);           // relachement a ~5 pas, puis +5 mm
   CHECK(labs(phys[1] - (5 + 8000)) <= 2);           // relachement, puis +10 mm (offset Y)
+
+  // Un MOVE doit toujours parcourir exactement umToSteps(delta) pas, meme si la
+  // position courante n'est pas un multiple de 1,25 um (ce qui etait le cas
+  // pendant l'autocalibration camera : la double conversion pas->um->pas
+  // perdait 1 pas par iteration et donnait un decalage erratique).
+  printf("MOVE Y+ 2 um repete (precision deterministe)\n");
+  long yBefore = phys[1];
+  CHECK(cmd(50, "MOVE,Y+,2") == "ACK");             // +1 pas (position Y = 1 pas)
+  CHECK(runUntil("EV,DONE,50", 2)); Serial.out.clear();
+  CHECK(cmd(51, "MOVE,Y+,2") == "ACK");             // +1 pas (position Y = 2 pas)
+  CHECK(runUntil("EV,DONE,51", 2)); Serial.out.clear();
+  CHECK(cmd(52, "MOVE,Y+,2") == "ACK");             // +1 pas (position Y = 3 pas)
+  CHECK(runUntil("EV,DONE,52", 2)); Serial.out.clear();
+  CHECK(phys[1] - yBefore == 3);                    // 3 petits MOVE = 3 pas exacts
+  // MOVE Y+ 15 um = umToSteps(15) = 12 pas, quelle que soit la position courante.
+  // Avant le fix la position Y = 3 pas donnait 11 pas (14 pas target - 3 pas).
+  CHECK(cmd(53, "MOVE,Y+,15") == "ACK");
+  CHECK(runUntil("EV,DONE,53", 5)); Serial.out.clear();
+  CHECK(phys[1] - yBefore == 15);                   // 3 + 12 = 15 pas exacts
+  // Retour en Y = 0 pour la suite (avec rattrapage de jeu Y = 500 um = 400 pas).
+  minPhys[1] = phys[1];
+  CHECK(cmd(54, "MOVE,Y-,19") == "ACK");            // -15 pas (+ overshoot 400 pas puis retour)
+  CHECK(runUntil("EV,DONE,54", 5)); Serial.out.clear();
+  CHECK(phys[1] == yBefore);
+  CHECK(yBefore - minPhys[1] == umToSteps(BACKLASH_UM[1]));
+  CHECK(motionPositionUm(1) == 0);
 
   printf("MOVE X- 1000 um (rattrapage de jeu)\n");
   long before = phys[0]; minPhys[0] = phys[0]; risesInMove = 0; minInterval = 0xFFFFFFFF;
   CHECK(cmd(3, "MOVE,X-,1000") == "ACK");
   CHECK(runUntil("EV,DONE,3", 10));
   Serial.out.clear();
-  CHECK(motionPosition(0) == 4000);
+  CHECK(motionPositionUm(0) == 4000);
   CHECK(phys[0] == before - 800);
   printf("  depassement mini : %ld pas sous la cible\n", (before - 800) - minPhys[0]);
   CHECK((before - 800) - minPhys[0] == 800);
@@ -141,7 +167,7 @@ int main() {
   printf("  1er intervalle %lu us, mini %lu us\n", firstInterval, minInterval);
   CHECK(firstInterval >= 1200);   // ~1250 us = 800 pas/s
   CHECK(minInterval >= 490);      // ~500 us = 2000 pas/s maxi
-  CHECK(motionPosition(0) == 24000);
+  CHECK(motionPositionUm(0) == 24000);
 
   printf("Boucle bloquee 1,5 ms toutes les 100 ms (trames UART) : pas reguliers\n");
   risesInMove = 0; minInterval = 0xFFFFFFFF; maxInterval = 0;
@@ -161,7 +187,7 @@ int main() {
   CHECK(cmd(17, "MOVE,X-,20000") == "ACK");
   CHECK(runUntil("EV,DONE,17", 20));
   Serial.out.clear();
-  CHECK(motionPosition(0) == 24000);
+  CHECK(motionPositionUm(0) == 24000);
 
   printf("Limites\n");
   CHECK(cmd(5, "MOVE,X+,200000") == "NAK,LIMIT");
@@ -171,12 +197,14 @@ int main() {
   CHECK(cmd(10, "MOVE,Y-,8750") == "ACK");
   CHECK(runUntil("EV,DONE,10", 10));
   Serial.out.clear();
-  CHECK(motionPosition(1) == -8750);
+  CHECK(motionPositionUm(1) == -8750);
   CHECK(cmd(11, "MOVE,Y+,8750") == "ACK");
   CHECK(runUntil("EV,DONE,11", 10));
   Serial.out.clear();
 
   printf("UNHOME (arret / redemarrage de la Pi)\n");
+  // Maintien de couple actif au repos apres MOVE (evite tout glissement au
+  // poinconnage) ; UNHOME coupe les drivers et efface l'origine.
   CHECK(enabled);
   CHECK(cmd(12, "UNHOME") == "ACK");
   CHECK(!enabled);

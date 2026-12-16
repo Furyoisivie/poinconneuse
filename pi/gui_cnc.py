@@ -248,7 +248,7 @@ class CNCInterface(ctk.CTk):
     def __init__(self):
         super().__init__()
 
-        self.title("CNC Control")
+        self.title("Titine control")
         self.overrideredirect(True)
         sw = self.winfo_screenwidth()
         sh = self.winfo_screenheight()
@@ -318,6 +318,7 @@ class CNCInterface(ctk.CTk):
         self.grid_rowconfigure(1, weight=1)
 
         self._active_jog = None
+        self._jog_stop_job = None     # after() en attente pour un stop differe
         self.uart_online = None
         self._stop_alarm = False
 
@@ -378,7 +379,7 @@ class CNCInterface(ctk.CTk):
         bar.grid(row=0, column=0, columnspan=2, sticky="ew", padx=10, pady=(10, 6))
 
         ctk.CTkLabel(
-            bar, text="CNC Control", font=(FONT, 18, "bold"), text_color=TEXT
+            bar, text="Titine control", font=(FONT, 18, "bold"), text_color=TEXT
         ).pack(side="left", padx=(14, 10), pady=7)
 
         # État de la liaison UART (mise à jour par le heartbeat PING/PONG).
@@ -459,41 +460,41 @@ class CNCInterface(ctk.CTk):
         self.dpad_frame.pack(expand=True)
 
         btn_opts = {
-            "font": (FONT, 18, "bold"),
-            "width": 66, "height": 66,
+            "font": (FONT, 32, "bold"),
+            "width": 140, "height": 140,
             "fg_color": FIELD, "hover_color": FIELD_HOVER,
             "border_width": 1, "border_color": CARD_BORDER,
-            "corner_radius": 14, "text_color": TEXT,
+            "corner_radius": 22, "text_color": TEXT,
         }
 
         self.btn_y_plus = ctk.CTkButton(
             self.dpad_frame, text="Y+", **btn_opts,
             command=lambda: self.direction_button_action("Y+")
         )
-        self.btn_y_plus.grid(row=0, column=1, pady=3)
+        self.btn_y_plus.grid(row=0, column=1, pady=4)
 
         self.btn_x_minus = ctk.CTkButton(
             self.dpad_frame, text="X-", **btn_opts,
             command=lambda: self.direction_button_action("X-")
         )
-        self.btn_x_minus.grid(row=1, column=0, padx=3)
+        self.btn_x_minus.grid(row=1, column=0, padx=4)
 
         ctk.CTkLabel(
-            self.dpad_frame, text="X / Y", width=66,
-            font=(FONT, 12, "bold"), text_color=ACCENT
+            self.dpad_frame, text="X / Y", width=140,
+            font=(FONT, 17, "bold"), text_color=ACCENT
         ).grid(row=1, column=1)
 
         self.btn_x_plus = ctk.CTkButton(
             self.dpad_frame, text="X+", **btn_opts,
             command=lambda: self.direction_button_action("X+")
         )
-        self.btn_x_plus.grid(row=1, column=2, padx=3)
+        self.btn_x_plus.grid(row=1, column=2, padx=4)
 
         self.btn_y_minus = ctk.CTkButton(
             self.dpad_frame, text="Y-", **btn_opts,
             command=lambda: self.direction_button_action("Y-")
         )
-        self.btn_y_minus.grid(row=2, column=1, pady=3)
+        self.btn_y_minus.grid(row=2, column=1, pady=4)
 
         for button, direction in (
             (self.btn_x_plus, "X+"),
@@ -549,24 +550,31 @@ class CNCInterface(ctk.CTk):
         )
         self.btn_stop.grid(row=0, column=1, sticky="ew", padx=(5, 0))
 
-        # --- DÉCALAGE ŒIL : poinçon et calibration automatique ---
+        # --- DÉCALAGE ŒIL : poinçon, centrage caméra et calibration automatique ---
         # Remplace la ligne « Avance » dans ce mode (voir show_mode_row).
         self.eye_row = ctk.CTkFrame(panel, fg_color="transparent")
-        top = ctk.CTkFrame(self.eye_row, fg_color="transparent")
-        top.pack(fill="x")
         self.punch_selector = ctk.CTkSegmentedButton(
-            top, values=list(grille.PUNCH_LABELS.values()), command=self.select_punch,
-            font=(FONT, 12, "bold"), height=32,
+            self.eye_row, values=list(grille.PUNCH_LABELS.values()), command=self.select_punch,
+            font=(FONT, 12, "bold"), height=30,
             selected_color=ORANGE, selected_hover_color=ORANGE_HOVER
         )
         self.punch_selector.set(grille.PUNCH_LABELS[self.current_punch])
-        self.punch_selector.pack(side="left", fill="x", expand=True)
+        self.punch_selector.pack(fill="x")
+        calib_btns = ctk.CTkFrame(self.eye_row, fg_color="transparent")
+        calib_btns.pack(fill="x", pady=(4, 0))
+        calib_btns.grid_columnconfigure((0, 1), weight=1)
+        self.btn_center_cam = ctk.CTkButton(
+            calib_btns, text="Centrer caméra", height=32, font=(FONT, 12, "bold"),
+            fg_color="#1F7A5C", hover_color="#176148", state="disabled",
+            command=self.start_center_camera
+        )
+        self.btn_center_cam.grid(row=0, column=0, sticky="ew", padx=(0, 4))
         self.btn_calib = ctk.CTkButton(
-            top, text="Calibration Auto", width=130, height=32, font=(FONT, 12, "bold"),
+            calib_btns, text="Calibration Auto", height=32, font=(FONT, 12, "bold"),
             fg_color=ACCENT, hover_color=ACCENT_HOVER, state="disabled",
             command=self.start_calibration
         )
-        self.btn_calib.pack(side="right", padx=(6, 0))
+        self.btn_calib.grid(row=0, column=1, sticky="ew", padx=(4, 0))
         # Une ligne de résultat (détail complet dans l'historique) ; l'état
         # « prêt / indisponible » s'affiche sous les boutons de mode (lbl_dep).
         self.calib_status = ctk.CTkLabel(
@@ -1460,14 +1468,16 @@ class CNCInterface(ctk.CTk):
         return None, eye
 
     def update_calib_controls(self):
-        """Active « Calibration Auto » seulement si les conditions sont réunies."""
+        """Active « Centrer caméra » et « Calibration Auto » seulement si les conditions sont réunies."""
         if self._calib is not None:
             return
         reason, eye = self.calibration_blocker()
         ready = reason is None
         if ready != self._calib_ready:
             self._calib_ready = ready
-            self.btn_calib.configure(state="normal" if ready else "disabled")
+            state = "normal" if ready else "disabled"
+            self.btn_calib.configure(state=state)
+            self.btn_center_cam.configure(state=state)
         if ready:
             dx, dy = eye["offset"]
             text, color = f"Prêt : 1 œil dans le cercle (écart {dx:+.0f} / {dy:+.0f} px)", OK
@@ -1493,22 +1503,33 @@ class CNCInterface(ctk.CTk):
             ox, oy = grille.PUNCH_OFFSETS_MM[punch]
             self.log_event(f"{label} sélectionné (décalage caméra : X {ox:+g} mm, Y {oy:+g} mm)")
 
-    def start_calibration(self):
+    def start_center_camera(self):
+        self.start_calibration(center_only=True)
+
+    def start_calibration(self, center_only=False):
         reason, eye = self.calibration_blocker()
         if reason is not None:
-            self.set_calib_status(f"Calibration impossible : {reason}", DANGER)
+            action_name = "Centrage" if center_only else "Calibration"
+            self.set_calib_status(f"{action_name} impossible : {reason}", DANGER)
             return
         self.stop_current_jog()
-        punch = self.current_punch
+        punch = None if center_only else self.current_punch
         self._calib = calibration.AutoCalibration(punch, vision.get_params()["px_per_mm"])
         self._calib_notes = 0
         self._calib_deadline = time.monotonic() + self.CALIB_TIMEOUT_S
         self._calib_ready = None
         dx, dy = eye["offset"]
-        self.log_event(f"Calibration auto : démarrage, {grille.PUNCH_LABELS[punch]}, "
-                       f"œil à {dx:+.1f} / {dy:+.1f} px du centre")
-        self.btn_calib.configure(state="disabled", text="Calibration…")
-        self.lbl_dep.configure(text="Calibration en cours : STOP pour interrompre", text_color=WARN)
+        if center_only:
+            self.log_event(f"Centrage caméra : démarrage, œil à {dx:+.1f} / {dy:+.1f} px du centre")
+            self.btn_center_cam.configure(state="disabled", text="Centrage…")
+            self.btn_calib.configure(state="disabled")
+            self.lbl_dep.configure(text="Centrage caméra en cours : STOP pour interrompre", text_color=WARN)
+        else:
+            self.log_event(f"Calibration auto : démarrage, {grille.PUNCH_LABELS[punch]}, "
+                           f"œil à {dx:+.1f} / {dy:+.1f} px du centre")
+            self.btn_calib.configure(state="disabled", text="Calibration…")
+            self.btn_center_cam.configure(state="disabled")
+            self.lbl_dep.configure(text="Calibration en cours : STOP pour interrompre", text_color=WARN)
         self.update_camera_demand()
         self.handle_calib_action(self._calib.start(eye))
         self.after(500, self.calibration_watchdog)
@@ -1573,6 +1594,7 @@ class CNCInterface(ctk.CTk):
         self._calib_wait = None
         self._calib_ready = None
         self.btn_calib.configure(text="Calibration Auto")
+        self.btn_center_cam.configure(text="Centrer caméra")
         self.update_camera_demand()
 
     def calibration_failed(self, reason):
@@ -1584,9 +1606,15 @@ class CNCInterface(ctk.CTk):
 
     def calibration_succeeded(self, summary):
         self.end_calibration()
-        self._grid_current = None  # l'œil est maintenant sous le poinçon
         ex, ey = summary["final_error_px"]
         cx, cy = summary["center_um"]
+        if summary["punch"] is None:
+            text = (f"Œil centré sous la caméra. Erreur finale {ex:+.2f} / {ey:+.2f} px ; "
+                    f"centrage X {cx / 1000:+.3f} Y {cy / 1000:+.3f} mm ({summary['iterations']} itér.)")
+            self.log_event(f"Centrage caméra : {text}")
+            self.set_calib_status(f"Œil centré sous la caméra, erreur {ex:+.2f} / {ey:+.2f} px", OK)
+            return
+        self._grid_current = None  # l'œil est maintenant sous le poinçon
         ox, oy = summary["offset_um"]
         text = (f"Calibration réussie : {summary['punch_label']} sur l'œil. "
                 f"Erreur finale {ex:+.2f} / {ey:+.2f} px ; centrage X {cx / 1000:+.3f} "
@@ -1836,6 +1864,11 @@ class CNCInterface(ctk.CTk):
             return "break"
 
         if self._active_jog == direction:
+            # Press parasite apres un release parasite (doigt qui traverse les
+            # sous-widgets internes du CTkButton) : annule le stop differe.
+            if self._jog_stop_job is not None:
+                self.after_cancel(self._jog_stop_job)
+                self._jog_stop_job = None
             return "break"
         if self._calib is not None:
             self.log_event("REFUSÉ : jog pendant la calibration automatique (STOP pour l'arrêter)")
@@ -1849,8 +1882,18 @@ class CNCInterface(ctk.CTk):
         return "break"
 
     def direction_release(self, event=None):
-        if self._active_jog is not None:
-            self.stop_current_jog()
+        if self._active_jog is None:
+            return
+        # Tactile : le doigt genere des paires release/press parasites quand il
+        # traverse canvas/text_label. On differe le vrai stop ; si un press
+        # arrive dans la fenetre, direction_press annule ce stop.
+        if self._jog_stop_job is not None:
+            self.after_cancel(self._jog_stop_job)
+        self._jog_stop_job = self.after(50, self._do_jog_stop)
+
+    def _do_jog_stop(self):
+        self._jog_stop_job = None
+        self.stop_current_jog()
 
     def stop_current_jog(self):
         if self._active_jog is not None:

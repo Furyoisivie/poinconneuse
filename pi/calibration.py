@@ -24,7 +24,7 @@ from typing import List, Optional, Tuple
 
 import grille
 
-TOLERANCE_PX = 1.0          # erreur de centrage visée sur chaque axe
+TOLERANCE_PX = 0.25          # erreur de centrage visée sur chaque axe (~8 µm à 63 px/mm)
 PROBE_UM = 300              # déplacement de mesure du repère image
 Y_APPROACH_UM = 300         # dépassement en Y- pour finir en venant du sens +
 MAX_STEP_UM = 2000          # correction maxi par itération et par axe
@@ -35,6 +35,15 @@ MIN_MOVE_UM = 2             # en dessous, la correction est arrondie à ce pas
 # Matrice mesurée acceptée entre ces facteurs de l'échelle théorique.
 SCALE_MIN, SCALE_MAX = 0.5, 2.0
 MIN_ANGLE_DEG = 30          # angle mini entre les axes X et Y vus par la caméra
+
+# Diamètre réel des pastilles sur le papier. Sert à recalculer px/mm en
+# direct depuis le diamètre mesuré : compense les variations de hauteur
+# de feuille qui changent le grandissement (un papier 0,1 mm plus épais
+# agrandit l'œil d'environ 1 % à 20 cm de focale).
+EYE_NOMINAL_DIAMETER_MM = 2.2
+# Garde-fou : si le px/mm mesuré sort de ±20 % du nominal (diamètre très
+# erroné : reflet, œil fragmenté), on garde la valeur enregistrée.
+SCALE_ACCEPT_RATIO = 0.20
 
 Move = Tuple[str, int]
 
@@ -118,8 +127,8 @@ class AutoCalibration:
     La GUI exécute les MOVE, attend une image prise après la fin des
     déplacements et rappelle measure() avec l'œil mesuré."""
 
-    def __init__(self, punch: str, px_per_mm: float):
-        if punch not in grille.PUNCH_OFFSETS_MM:
+    def __init__(self, punch: Optional[str], px_per_mm: float):
+        if punch is not None and punch not in grille.PUNCH_OFFSETS_MM:
             raise ValueError(punch)
         self.punch = punch
         self.px_per_mm = px_per_mm
@@ -139,15 +148,29 @@ class AutoCalibration:
         self.log.append(text)
 
     def start(self, eye):
-        # Jacobien directement déduit de px_per_mm : pas de phase de mesure
+        # Jacobien hardcodé à partir de px_per_mm : pas de phase de mesure
         # (plus de MOVE d'étalonnage). MOVE X+ fait apparaître l'œil en X- dans
-        # l'image (axe camera X inversé par rapport au machine X), Y+ -> image Y+.
-        scale = self.px_per_mm / 1000.0  # px par µm
+        # l'image (axe caméra X inversé par rapport au machine X), Y+ -> image Y+.
+        # On recalcule px/mm sur place depuis le diamètre réel mesuré de la
+        # pastille : ça neutralise les variations de hauteur de feuille.
+        d_px = 2.0 * eye["radius"]
+        px_per_mm_measured = d_px / EYE_NOMINAL_DIAMETER_MM if d_px > 0 else 0.0
+        ratio_delta = (abs(px_per_mm_measured - self.px_per_mm) / self.px_per_mm
+                       if self.px_per_mm > 0 else 1.0)
+        if px_per_mm_measured > 0 and ratio_delta <= SCALE_ACCEPT_RATIO:
+            px_per_mm = px_per_mm_measured
+            self._note(f"échelle depuis diamètre mesuré : {px_per_mm:.2f} px/mm "
+                       f"(Ø {d_px:.1f} px pour {EYE_NOMINAL_DIAMETER_MM:g} mm, "
+                       f"nominal {self.px_per_mm:g})")
+        else:
+            px_per_mm = self.px_per_mm
+            self._note(f"diamètre mesuré aberrant ({d_px:.1f} px -> "
+                       f"{px_per_mm_measured:.2f} px/mm) : garde la valeur nominale "
+                       f"{self.px_per_mm:g} px/mm")
+        scale = px_per_mm / 1000.0
         self.jx = (-scale, 0.0)
         jy = (0.0, scale)
-        self.matrix = image_matrix(self.jx, jy, self.px_per_mm)
-        self._note("repère image hardcodé : X+ 1 mm = (+{s:.1f}, 0) px, Y+ 1 mm = (0, +{s:.1f}) px"
-                   .format(s=scale * 1000))
+        self.matrix = image_matrix(self.jx, jy, px_per_mm)
         self._note(f"départ : erreur {eye['offset'][0]:+.1f} / {eye['offset'][1]:+.1f} px")
         self.phase = "center"
         return self._center_step(eye["offset"])
@@ -172,8 +195,12 @@ class AutoCalibration:
         ex, ey = offset
         if abs(ex) <= TOLERANCE_PX and abs(ey) <= TOLERANCE_PX:
             self.final_error = (ex, ey)
-            moves, self.offset_um = punch_moves(self.punch)
             self._note(f"centré en {self.iterations} itération(s) : {ex:+.2f} / {ey:+.2f} px")
+            if self.punch is None:
+                self.offset_um = (0, 0)
+                self.phase = "done"
+                return "done", self.summary()
+            moves, self.offset_um = punch_moves(self.punch)
             self.phase = "offset"
             label = grille.PUNCH_LABELS[self.punch]
             return "move", moves, f"compensation caméra -> {label}"
@@ -208,7 +235,7 @@ class AutoCalibration:
     def summary(self):
         return {
             "punch": self.punch,
-            "punch_label": grille.PUNCH_LABELS[self.punch],
+            "punch_label": grille.PUNCH_LABELS[self.punch] if self.punch is not None else "Centre caméra",
             "final_error_px": self.final_error,
             "iterations": self.iterations,
             "center_um": tuple(self.center_um),

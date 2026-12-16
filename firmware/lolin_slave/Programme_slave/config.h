@@ -47,7 +47,7 @@ const long MAX_MOVE_UM = 1000000L;                  // 1 m par MOVE
 // relache a -10 mm. Pas de fin de course maxi sur la machine : A VERIFIER sur
 // la mecanique avant usage.
 const long AXIS_MIN_UM[AXIS_COUNT] = {0L, -6000L};
-const long AXIS_MAX_UM[AXIS_COUNT] = {190000L, 74500L};
+const long AXIS_MAX_UM[AXIS_COUNT] = {190000L, 68100L};
 // Vitesses en um/s. 7 000 um/s = 5 600 pas/s : periode de pas de ~179 us,
 // l'ISR Timer1 tient dedans (~50 us, 28% d'occupation). Le code de reference
 // plafonnait a 2 500 um/s (demi-periode 250 us) ; le nouveau timing (CTC)
@@ -55,8 +55,9 @@ const long AXIS_MAX_UM[AXIS_COUNT] = {190000L, 74500L};
 const long JOG_SPEED = 10000;
 const long MOVE_SPEED = 10000;
 // Rattrapage de jeu : un MOVE vers le moins depasse la cible de cette
-// distance puis revient dessus vers le plus (X uniquement sur la machine).
-const long BACKLASH_UM[AXIS_COUNT] = {1000L, 0L};
+// distance puis revient dessus vers le plus (X : 1 mm, Y : 0,5 mm pour
+// compenser le jeu mesure ~56-80 um sur la machine).
+const long BACKLASH_UM[AXIS_COUNT] = {1000L, 500L};
 
 // ---- Prise d'origine (X puis Y, phases du code de reference) ----
 // approche rapide du fin de course mini -> recul -> approche lente

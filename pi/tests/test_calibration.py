@@ -166,6 +166,35 @@ class TestAutoCalibration(unittest.TestCase):
         action = run(calibration.AutoCalibration("2.5", PX_PER_MM), machine, camera)
         self.assertEqual(action[0], "fail")
 
+    def test_centrage_camera_seul(self):
+        machine = Machine()
+        camera = Camera(machine, eye_um=(400.0, -250.0), angle_deg=0.0, mirror=True,
+                        scale=PX_PER_MM, noise_px=0.1, radius_px=59)
+        cal = calibration.AutoCalibration(None, PX_PER_MM)
+        action = run(cal, machine, camera)
+        self.assertEqual(action[0], "done", action)
+        summary = action[1]
+        self.assertIsNone(summary["punch"])
+        self.assertEqual(summary["punch_label"], "Centre caméra")
+        self.assertEqual(summary["offset_um"], (0, 0))
+        ex, ey = summary["final_error_px"]
+        self.assertLessEqual(abs(ex), calibration.TOLERANCE_PX)
+        self.assertLessEqual(abs(ey), calibration.TOLERANCE_PX)
+        # Position réelle finale : centrée sur l'œil, sans aucun décalage poinçon.
+        self.assertLess(abs(machine.real[0] - camera.eye[0]), 25)
+        self.assertLess(abs(machine.real[1] - camera.eye[1]), 25)
+
+    def test_centrage_camera_seul_deja_centre(self):
+        machine = Machine()
+        camera = Camera(machine, eye_um=(0.0, 0.0), angle_deg=0.0, mirror=True,
+                        scale=PX_PER_MM, noise_px=0.0, radius_px=59)
+        cal = calibration.AutoCalibration(None, PX_PER_MM)
+        action = cal.start(camera.eye_seen())
+        self.assertEqual(action[0], "done", action)
+        self.assertEqual(action[1]["iterations"], 0)
+        self.assertEqual(action[1]["offset_um"], (0, 0))
+        self.assertEqual(machine.moved, [])
+
 
 if __name__ == "__main__":
     unittest.main()

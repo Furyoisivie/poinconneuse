@@ -107,23 +107,23 @@ static void enterFault(FaultCode code) {
 // ------------------------------------------------------------
 static void startHomingPhase() {
   int axis = homingAxis;
-  long position = motionPosition(axis);
+  long position = motionPositionSteps(axis);
   switch (homingPhase) {
     case HOME_FAST_SEEK:
       motionBegin(axis, -1, HOME_FAST_SPEED, true,
-                  position - (AXIS_MAX_UM[axis] + HOME_OFFSET_UM[axis] + HOME_SLOW_MAX_UM));
+                  position - umToSteps(AXIS_MAX_UM[axis] + HOME_OFFSET_UM[axis] + HOME_SLOW_MAX_UM));
       break;
     case HOME_BACKOFF:
-      motionBegin(axis, 1, HOME_BACKOFF_SPEED, true, position + HOME_BACKOFF_UM);
+      motionBegin(axis, 1, HOME_BACKOFF_SPEED, true, position + umToSteps(HOME_BACKOFF_UM));
       break;
     case HOME_SLOW_SEEK:
-      motionBegin(axis, -1, HOME_SLOW_SPEED, true, position - HOME_SLOW_MAX_UM);
+      motionBegin(axis, -1, HOME_SLOW_SPEED, true, position - umToSteps(HOME_SLOW_MAX_UM));
       break;
     case HOME_RELEASE:
-      motionBegin(axis, 1, HOME_RELEASE_SPEED, true, position + HOME_RELEASE_MAX_UM);
+      motionBegin(axis, 1, HOME_RELEASE_SPEED, true, position + umToSteps(HOME_RELEASE_MAX_UM));
       break;
     case HOME_TO_END:
-      motionBegin(axis, 1, MOVE_SPEED, true, HOME_END_UM[axis]);
+      motionBegin(axis, 1, MOVE_SPEED, true, umToSteps(HOME_END_UM[axis]));
       break;
   }
 }
@@ -147,7 +147,7 @@ static void updateHoming(MotionEvent ev) {
   // Degagement : le capteur relache donne la reference de l'axe.
   if (homingPhase == HOME_RELEASE && ev == MOTION_NONE && !hwLimitMin(homingAxis)) {
     motionHalt();
-    motionSetPosition(homingAxis, -HOME_OFFSET_UM[homingAxis]);
+    motionSetPositionSteps(homingAxis, -umToSteps(HOME_OFFSET_UM[homingAxis]));
     nextHomingPhase(HOME_TO_END);
     return;
   }
@@ -229,10 +229,10 @@ static void executeJog(char** fields, size_t count, char* reply, size_t replySiz
     return;
   }
   // Nouveau jog (ou changement de direction).
-  long position = motionPosition(axis);
-  long limit = dir > 0 ? AXIS_MAX_UM[axis] : AXIS_MIN_UM[axis];
+  long positionSteps = motionPositionSteps(axis);
+  long limitSteps = umToSteps(dir > 0 ? AXIS_MAX_UM[axis] : AXIS_MIN_UM[axis]);
   bool towardSwitch = dir < 0 ? hwLimitMin(axis) : hwLimitMax(axis);
-  bool atSoftLimit = homed && (dir > 0 ? position >= limit : position <= limit);
+  bool atSoftLimit = homed && (dir > 0 ? positionSteps >= limitSteps : positionSteps <= limitSteps);
   if (towardSwitch || atSoftLimit) {
     if (machineState == ST_JOG) {
       abortMotion();
@@ -242,7 +242,7 @@ static void executeJog(char** fields, size_t count, char* reply, size_t replySiz
   }
   motionHalt();
   // Sans origine, pas de limite logicielle : seuls les fins de course protegent.
-  motionBegin(axis, dir, JOG_SPEED, homed, limit);
+  motionBegin(axis, dir, JOG_SPEED, homed, limitSteps);
   strncpy(jogDirection, fields[2], sizeof(jogDirection) - 1);
   jogDirection[sizeof(jogDirection) - 1] = '\0';
   lastJogMs = millis();
@@ -279,12 +279,16 @@ static void executeMove(uint8_t seq, char** fields, size_t count, char* reply, s
     snprintf(reply, replySize, "NAK,NOHOME");
     return;
   }
-  long target = motionPosition(axis) + dir * um;
-  if (target < AXIS_MIN_UM[axis] || target > AXIS_MAX_UM[axis]) {
+  // Deplacement en PAS : un seul arrondi (sur le delta reclame), aucune
+  // double conversion par rapport a la position courante -> la calibration
+  // camera n'accumule plus 1 pas d'ecart par iteration.
+  long deltaSteps = umToSteps(um);
+  long targetSteps = motionPositionSteps(axis) + dir * deltaSteps;
+  if (targetSteps < umToSteps(AXIS_MIN_UM[axis]) || targetSteps > umToSteps(AXIS_MAX_UM[axis])) {
     snprintf(reply, replySize, "NAK,LIMIT");
     return;
   }
-  motionBegin(axis, dir, MOVE_SPEED, true, target, true);
+  motionBegin(axis, dir, MOVE_SPEED, true, targetSteps, true);
   motionSeq = seq;
   machineState = ST_MOVING;
   snprintf(reply, replySize, "ACK");
@@ -370,7 +374,7 @@ void machineUpdate() {
 void machineFormatStatus(char* body, size_t size) {
   snprintf(body, size, "ST,%s,%s,%d,%ld,%ld,%s", stateName(),
            jogDirection[0] ? jogDirection : "-", homed ? 1 : 0,
-           motionPosition(0), motionPosition(1), faultName());
+           motionPositionUm(0), motionPositionUm(1), faultName());
 }
 
 void machineLinkLost() {

@@ -3638,10 +3638,6 @@
 					(reference "#PWR405")
 					(unit 1)
 				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "#PWR505")
-					(unit 1)
-				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
 					(reference "#PWR305")
 					(unit 1)
@@ -3722,10 +3718,6 @@
 			(project "PCB_Poinconneuse"
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/a3c9e5f7-4b6d-4ca8-9d2f-8e0a5b3c4d67"
 					(reference "#PWR404")
-					(unit 1)
-				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "#PWR504")
 					(unit 1)
 				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
@@ -3813,10 +3805,6 @@
 					(reference "R406")
 					(unit 1)
 				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "R506")
-					(unit 1)
-				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
 					(reference "R306")
 					(unit 1)
@@ -3896,10 +3884,6 @@
 			(project "PCB_Poinconneuse"
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/a3c9e5f7-4b6d-4ca8-9d2f-8e0a5b3c4d67"
 					(reference "#PWR413")
-					(unit 1)
-				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "#PWR513")
 					(unit 1)
 				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
@@ -3987,10 +3971,6 @@
 					(reference "R408")
 					(unit 1)
 				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "R508")
-					(unit 1)
-				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
 					(reference "R308")
 					(unit 1)
@@ -4070,10 +4050,6 @@
 			(project "PCB_Poinconneuse"
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/a3c9e5f7-4b6d-4ca8-9d2f-8e0a5b3c4d67"
 					(reference "#PWR411")
-					(unit 1)
-				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "#PWR511")
 					(unit 1)
 				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
@@ -4161,10 +4137,6 @@
 					(reference "C405")
 					(unit 1)
 				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "C505")
-					(unit 1)
-				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
 					(reference "C305")
 					(unit 1)
@@ -4246,10 +4218,6 @@
 					(reference "#PWR414")
 					(unit 1)
 				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "#PWR514")
-					(unit 1)
-				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
 					(reference "#PWR314")
 					(unit 1)
@@ -4329,10 +4297,6 @@
 			(project "PCB_Poinconneuse"
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/a3c9e5f7-4b6d-4ca8-9d2f-8e0a5b3c4d67"
 					(reference "#PWR401")
-					(unit 1)
-				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "#PWR501")
 					(unit 1)
 				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
@@ -4420,10 +4384,6 @@
 					(reference "C401")
 					(unit 1)
 				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "C501")
-					(unit 1)
-				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
 					(reference "C301")
 					(unit 1)
@@ -4509,10 +4469,6 @@
 					(reference "R402")
 					(unit 1)
 				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "R502")
-					(unit 1)
-				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
 					(reference "R302")
 					(unit 1)
@@ -4596,10 +4552,6 @@
 			(project "PCB_Poinconneuse"
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/a3c9e5f7-4b6d-4ca8-9d2f-8e0a5b3c4d67"
 					(reference "C408")
-					(unit 1)
-				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "C508")
 					(unit 1)
 				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
@@ -4702,10 +4654,6 @@
 					(reference "J401")
 					(unit 1)
 				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "J501")
-					(unit 1)
-				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
 					(reference "J301")
 					(unit 1)
@@ -4791,10 +4739,6 @@
 					(reference "C402")
 					(unit 1)
 				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "C502")
-					(unit 1)
-				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
 					(reference "C302")
 					(unit 1)
@@ -4878,10 +4822,6 @@
 			(project "PCB_Poinconneuse"
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/a3c9e5f7-4b6d-4ca8-9d2f-8e0a5b3c4d67"
 					(reference "R409")
-					(unit 1)
-				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "R509")
 					(unit 1)
 				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
@@ -5061,10 +5001,6 @@
 					(reference "U401")
 					(unit 1)
 				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "U501")
-					(unit 1)
-				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
 					(reference "U301")
 					(unit 1)
@@ -5144,10 +5080,6 @@
 			(project "PCB_Poinconneuse"
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/a3c9e5f7-4b6d-4ca8-9d2f-8e0a5b3c4d67"
 					(reference "#PWR409")
-					(unit 1)
-				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "#PWR509")
 					(unit 1)
 				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
@@ -5235,10 +5167,6 @@
 					(reference "C407")
 					(unit 1)
 				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "C507")
-					(unit 1)
-				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
 					(reference "C307")
 					(unit 1)
@@ -5324,10 +5252,6 @@
 					(reference "C406")
 					(unit 1)
 				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "C506")
-					(unit 1)
-				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
 					(reference "C306")
 					(unit 1)
@@ -5408,10 +5332,6 @@
 			(project "PCB_Poinconneuse"
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/a3c9e5f7-4b6d-4ca8-9d2f-8e0a5b3c4d67"
 					(reference "#PWR403")
-					(unit 1)
-				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "#PWR503")
 					(unit 1)
 				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
@@ -5499,10 +5419,6 @@
 					(reference "C403")
 					(unit 1)
 				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "C503")
-					(unit 1)
-				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
 					(reference "C303")
 					(unit 1)
@@ -5519,7 +5435,7 @@
 		(in_bom yes)
 		(on_board yes)
 		(in_pos_files yes)
-		(dnp yes)
+		(dnp no)
 		(uuid "aa13cc2c-2416-4151-8a9e-fe5a7b2c3b96")
 		(property "Reference" "R303"
 			(at 383.54 33.02 0)
@@ -5565,7 +5481,7 @@
 				)
 			)
 		)
-		(property "Description" "Option VREF analogique (DNP)"
+		(property "Description" "Pont VREF : plafond courant ~1,0 A RMS (VREF 1,40 V)"
 			(at 381 34.29 0)
 			(hide yes)
 			(show_name no)
@@ -5586,10 +5502,6 @@
 			(project "PCB_Poinconneuse"
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/a3c9e5f7-4b6d-4ca8-9d2f-8e0a5b3c4d67"
 					(reference "R403")
-					(unit 1)
-				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "R503")
 					(unit 1)
 				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
@@ -5677,10 +5589,6 @@
 					(reference "C404")
 					(unit 1)
 				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "C504")
-					(unit 1)
-				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
 					(reference "C304")
 					(unit 1)
@@ -5764,10 +5672,6 @@
 					(reference "R407")
 					(unit 1)
 				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "R507")
-					(unit 1)
-				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
 					(reference "R307")
 					(unit 1)
@@ -5847,10 +5751,6 @@
 			(project "PCB_Poinconneuse"
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/a3c9e5f7-4b6d-4ca8-9d2f-8e0a5b3c4d67"
 					(reference "#PWR416")
-					(unit 1)
-				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "#PWR516")
 					(unit 1)
 				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
@@ -5938,10 +5838,6 @@
 					(reference "R401")
 					(unit 1)
 				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "R501")
-					(unit 1)
-				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
 					(reference "R301")
 					(unit 1)
@@ -6021,10 +5917,6 @@
 			(project "PCB_Poinconneuse"
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/a3c9e5f7-4b6d-4ca8-9d2f-8e0a5b3c4d67"
 					(reference "#PWR407")
-					(unit 1)
-				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "#PWR507")
 					(unit 1)
 				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
@@ -6108,10 +6000,6 @@
 					(reference "#PWR408")
 					(unit 1)
 				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "#PWR508")
-					(unit 1)
-				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
 					(reference "#PWR308")
 					(unit 1)
@@ -6191,10 +6079,6 @@
 			(project "PCB_Poinconneuse"
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/a3c9e5f7-4b6d-4ca8-9d2f-8e0a5b3c4d67"
 					(reference "#PWR410")
-					(unit 1)
-				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "#PWR510")
 					(unit 1)
 				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
@@ -6302,10 +6186,6 @@
 					(reference "U402")
 					(unit 1)
 				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "U502")
-					(unit 1)
-				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
 					(reference "U302")
 					(unit 1)
@@ -6387,10 +6267,6 @@
 					(reference "#PWR415")
 					(unit 1)
 				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "#PWR515")
-					(unit 1)
-				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
 					(reference "#PWR315")
 					(unit 1)
@@ -6407,7 +6283,7 @@
 		(in_bom yes)
 		(on_board yes)
 		(in_pos_files yes)
-		(dnp yes)
+		(dnp no)
 		(uuid "d083fbb0-2b1d-453e-affe-251c2ec7ff79")
 		(property "Reference" "R304"
 			(at 383.54 53.34 0)
@@ -6420,7 +6296,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "10k"
+		(property "Value" "3.9k"
 			(at 383.54 55.88 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -6453,7 +6329,7 @@
 				)
 			)
 		)
-		(property "Description" "Option VREF analogique (DNP)"
+		(property "Description" "Pont VREF : plafond courant ~1,0 A RMS (VREF 1,40 V)"
 			(at 381 54.61 0)
 			(hide yes)
 			(show_name no)
@@ -6474,10 +6350,6 @@
 			(project "PCB_Poinconneuse"
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/a3c9e5f7-4b6d-4ca8-9d2f-8e0a5b3c4d67"
 					(reference "R404")
-					(unit 1)
-				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "R504")
 					(unit 1)
 				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
@@ -6559,10 +6431,6 @@
 			(project "PCB_Poinconneuse"
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/a3c9e5f7-4b6d-4ca8-9d2f-8e0a5b3c4d67"
 					(reference "#PWR412")
-					(unit 1)
-				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "#PWR512")
 					(unit 1)
 				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
@@ -6647,10 +6515,6 @@
 					(reference "TP401")
 					(unit 1)
 				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "TP501")
-					(unit 1)
-				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
 					(reference "TP301")
 					(unit 1)
@@ -6730,10 +6594,6 @@
 			(project "PCB_Poinconneuse"
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/a3c9e5f7-4b6d-4ca8-9d2f-8e0a5b3c4d67"
 					(reference "#PWR406")
-					(unit 1)
-				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "#PWR506")
 					(unit 1)
 				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
@@ -6821,10 +6681,6 @@
 					(reference "R405")
 					(unit 1)
 				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "R505")
-					(unit 1)
-				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
 					(reference "R305")
 					(unit 1)
@@ -6905,10 +6761,6 @@
 			(project "PCB_Poinconneuse"
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/a3c9e5f7-4b6d-4ca8-9d2f-8e0a5b3c4d67"
 					(reference "#PWR402")
-					(unit 1)
-				)
-				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/b4daf6a8-5c7e-4db9-ae3a-9f1b6c4d5e78"
-					(reference "#PWR502")
 					(unit 1)
 				)
 				(path "/d1f2cedb-9967-43c5-92f3-c90b69f3064b/e1a7c3d5-2f4b-4a86-b9d0-6c8e3f1a2b45/f2b8d4e6-3a5c-4b97-8c1e-7d9f4a2b3c56"
