@@ -31,16 +31,8 @@ static uint16_t periodTicks = 0;                      // duree du pas en cours
 
 // Rattrapage de jeu : segment de retour vers la cible apres le depassement.
 static bool returnPending = false;
-static long returnTargetUm = 0;
+static long returnTargetSteps = 0;
 static long returnSpeed = 0;
-
-static long umToSteps(long um) {
-  return um * STEPS_PER_MM / 1000L;
-}
-
-static long stepsToUm(long steps) {
-  return steps * 1000L / STEPS_PER_MM;
-}
 
 static uint16_t periodFor(float stepsPerS) {
   float ticks = TIMER_TICKS_PER_S / stepsPerS;
@@ -64,12 +56,16 @@ static void timerStop() {
 
 // Vitesse du prochain pas selon la phase (acceleration / croisiere / deceleration).
 static void updateSpeed() {
+  bool decel = motionHasTarget && stepsLeft <= decelSteps;
+  if (!decel && speedNow >= speedCruise) {
+    return;  // croisiere : evite les divisions flottantes a chaque pas
+  }
   float dt = (float)periodTicks / TIMER_TICKS_PER_S;  // duree du pas precedent (s)
-  if (motionHasTarget && stepsLeft <= decelSteps) {
+  if (decel) {
     speedNow -= STEPPER_ACCEL * dt;
     if (speedNow < STEPPER_START_SPEED) speedNow = STEPPER_START_SPEED;
     if (speedNow > speedCruise) speedNow = speedCruise;
-  } else if (speedNow < speedCruise) {
+  } else {
     speedNow += STEPPER_ACCEL * dt;
     if (speedNow > speedCruise) speedNow = speedCruise;
   }
@@ -83,8 +79,9 @@ ISR(TIMER1_COMPA_vect) {
     timerStop();
     return;
   }
+  // DRV8825 exige t_WH(STEP) >= 1,9 us (A4988 : 1,0 us) -> 3 us + digitalWrite.
   digitalWrite(STEP_PIN[axis], HIGH);
-  delayMicroseconds(2);
+  delayMicroseconds(3);
   digitalWrite(STEP_PIN[axis], LOW);
   axisSteps[axis] += motionDir;
   if (motionHasTarget && --stepsLeft <= 0) {
@@ -96,11 +93,11 @@ ISR(TIMER1_COMPA_vect) {
   OCR1A = periodTicks;
 }
 
-static void startSegment(int axis, int dir, long speed, bool hasTarget, long target) {
+static void startSegment(int axis, int dir, long speed, bool hasTarget, long targetSteps) {
   timerStop();
   long left = 0;
   if (hasTarget) {
-    long delta = (umToSteps(target) - axisSteps[axis]) * dir;  // timer arrete
+    long delta = (targetSteps - axisSteps[axis]) * dir;  // timer arrete
     left = delta > 0 ? delta : 0;
   }
 
@@ -144,20 +141,21 @@ void motionInit() {
   timerStop();
 }
 
-void motionBegin(int axis, int dir, long speed, bool hasTarget, long target,
+void motionBegin(int axis, int dir, long speed, bool hasTarget, long targetSteps,
                  bool backlash) {
   motionHalt();
   digitalWrite(STEPPER_EN_PIN, LOW);
 
-  long overshoot = target - BACKLASH_UM[axis];
-  if (overshoot < AXIS_MIN_UM[axis]) overshoot = AXIS_MIN_UM[axis];  // reste dans la course
-  if (backlash && hasTarget && dir < 0 && overshoot < target) {
+  long overshoot = targetSteps - umToSteps(BACKLASH_UM[axis]);
+  long minSteps = umToSteps(AXIS_MIN_UM[axis]);
+  if (overshoot < minSteps) overshoot = minSteps;  // reste dans la course
+  if (backlash && hasTarget && dir < 0 && overshoot < targetSteps) {
     returnPending = true;
-    returnTargetUm = target;
+    returnTargetSteps = targetSteps;
     returnSpeed = speed;
-    target = overshoot;
+    targetSteps = overshoot;
   }
-  startSegment(axis, dir, speed, hasTarget, target);
+  startSegment(axis, dir, speed, hasTarget, targetSteps);
 }
 
 void motionHalt() {
@@ -173,20 +171,30 @@ void motionDisable() {
   digitalWrite(STEPPER_EN_PIN, HIGH);
 }
 
+void motionSleep() {
+  // Coupe le maintien de couple sans toucher a la position : les bobines
+  // ne sont plus parcourues par le courant haché PWM du driver -> silence.
+  digitalWrite(STEPPER_EN_PIN, HIGH);
+}
+
 bool motionActive() {
   return motionAxis >= 0;
 }
 
-long motionPosition(int axis) {
+long motionPositionSteps(int axis) {
   noInterrupts();
   long steps = axisSteps[axis];
   interrupts();
-  return stepsToUm(steps);
+  return steps;
 }
 
-void motionSetPosition(int axis, long um) {
+long motionPositionUm(int axis) {
+  return stepsToUm(motionPositionSteps(axis));
+}
+
+void motionSetPositionSteps(int axis, long steps) {
   noInterrupts();
-  axisSteps[axis] = umToSteps(um);
+  axisSteps[axis] = steps;
   interrupts();
 }
 
@@ -207,7 +215,7 @@ MotionEvent motionUpdate() {
   }
   if (returnPending) {
     returnPending = false;
-    startSegment(axis, 1, returnSpeed, true, returnTargetUm);
+    startSegment(axis, 1, returnSpeed, true, returnTargetSteps);
     return MOTION_NONE;
   }
   motionHalt();

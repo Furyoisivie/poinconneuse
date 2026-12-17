@@ -703,6 +703,19 @@ class MachineStateTest(LinkTestBase):
         self.assertIsNotNone(self.log.wait(lambda e: e[:2] == ("event", "BOOT")))
         self.assertTrue(wait_for(lambda: self.slave.received.count("VER") == count + 1, 0.3))
 
+    def test_move_and_wait(self):
+        self.home()
+        ok, detail = self.link.move_and_wait("X+", 500, timeout=2.0)
+        self.assertTrue(ok, detail)
+        # Second MOVE enchaîné immédiatement : pas de NAK,BUSY possible
+        ok, detail = self.link.move_and_wait("Y+", 300, timeout=2.0)
+        self.assertTrue(ok, detail)
+        self.assertTrue(wait_for(lambda: self.link.remote_pos_um == (500, 300), 0.3))
+        # Refus hors course remonté immédiatement
+        ok, detail = self.link.move_and_wait("X+", 500000, timeout=2.0)
+        self.assertFalse(ok)
+        self.assertIn("LIMIT", detail)
+
 
 class IncompatibleFirmwareTest(LinkTestBase):
     sim_options = {"version": None}               # ancien firmware : VER inconnu

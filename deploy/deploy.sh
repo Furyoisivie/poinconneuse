@@ -10,7 +10,7 @@
 
 set -euo pipefail
 
-PI_HOST="${PI_HOST:-eye@192.168.1.147}"
+PI_HOST="${PI_HOST:-eye@10.231.2.171}"
 PI_DIR="${PI_DIR:-camera_project}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SSH=(ssh -C -o BatchMode=yes -o ConnectTimeout=10)

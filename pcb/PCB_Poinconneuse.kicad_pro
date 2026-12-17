@@ -515,6 +515,120 @@
         "via_diameter": 0.6,
         "via_drill": 0.3,
         "wire_width": 6
+      },
+      {
+        "bus_width": 12,
+        "clearance": 0.2,
+        "diff_pair_gap": 0.25,
+        "diff_pair_via_gap": 0.25,
+        "diff_pair_width": 0.2,
+        "line_style": 0,
+        "microvia_diameter": 0.3,
+        "microvia_drill": 0.1,
+        "name": "Alim_logique",
+        "pcb_color": "rgba(0, 0, 0, 0.000)",
+        "priority": 4,
+        "schematic_color": "rgba(0, 0, 0, 0.000)",
+        "track_width": 0.3,
+        "tuning_profile": "",
+        "via_diameter": 0.6,
+        "via_drill": 0.3,
+        "wire_width": 6
+      },
+      {
+        "bus_width": 12,
+        "clearance": 0.2,
+        "diff_pair_gap": 0.25,
+        "diff_pair_via_gap": 0.25,
+        "diff_pair_width": 0.2,
+        "line_style": 0,
+        "microvia_diameter": 0.3,
+        "microvia_drill": 0.1,
+        "name": "Entree_12V",
+        "pcb_color": "rgba(0, 0, 0, 0.000)",
+        "priority": 0,
+        "schematic_color": "rgba(0, 0, 0, 0.000)",
+        "track_width": 2.0,
+        "tuning_profile": "",
+        "via_diameter": 0.8,
+        "via_drill": 0.4,
+        "wire_width": 6
+      },
+      {
+        "bus_width": 12,
+        "clearance": 0.2,
+        "diff_pair_gap": 0.25,
+        "diff_pair_via_gap": 0.25,
+        "diff_pair_width": 0.2,
+        "line_style": 0,
+        "microvia_diameter": 0.3,
+        "microvia_drill": 0.1,
+        "name": "Masse",
+        "pcb_color": "rgba(0, 0, 0, 0.000)",
+        "priority": 5,
+        "schematic_color": "rgba(0, 0, 0, 0.000)",
+        "track_width": 0.4,
+        "tuning_profile": "",
+        "via_diameter": 0.6,
+        "via_drill": 0.3,
+        "wire_width": 6
+      },
+      {
+        "bus_width": 12,
+        "clearance": 0.2,
+        "diff_pair_gap": 0.25,
+        "diff_pair_via_gap": 0.25,
+        "diff_pair_width": 0.2,
+        "line_style": 0,
+        "microvia_diameter": 0.3,
+        "microvia_drill": 0.1,
+        "name": "Moteur",
+        "pcb_color": "rgba(0, 0, 0, 0.000)",
+        "priority": 2,
+        "schematic_color": "rgba(0, 0, 0, 0.000)",
+        "track_width": 0.6,
+        "tuning_profile": "",
+        "via_diameter": 0.8,
+        "via_drill": 0.4,
+        "wire_width": 6
+      },
+      {
+        "bus_width": 12,
+        "clearance": 0.2,
+        "diff_pair_gap": 0.25,
+        "diff_pair_via_gap": 0.25,
+        "diff_pair_width": 0.2,
+        "line_style": 0,
+        "microvia_diameter": 0.3,
+        "microvia_drill": 0.1,
+        "name": "Puissance",
+        "pcb_color": "rgba(0, 0, 0, 0.000)",
+        "priority": 1,
+        "schematic_color": "rgba(0, 0, 0, 0.000)",
+        "track_width": 0.8,
+        "tuning_profile": "",
+        "via_diameter": 0.8,
+        "via_drill": 0.4,
+        "wire_width": 6
+      },
+      {
+        "bus_width": 12,
+        "clearance": 0.2,
+        "diff_pair_gap": 0.25,
+        "diff_pair_via_gap": 0.25,
+        "diff_pair_width": 0.2,
+        "line_style": 0,
+        "microvia_diameter": 0.3,
+        "microvia_drill": 0.1,
+        "name": "Sorties",
+        "pcb_color": "rgba(0, 0, 0, 0.000)",
+        "priority": 3,
+        "schematic_color": "rgba(0, 0, 0, 0.000)",
+        "track_width": 0.5,
+        "tuning_profile": "",
+        "via_diameter": 0.6,
+        "via_drill": 0.3,
+        "wire_width": 6
       }
     ],
     "meta": {
@@ -522,7 +636,116 @@
     },
     "net_colors": {},
     "netclass_assignments": {},
-    "netclass_patterns": []
+    "netclass_patterns": [
+      {
+        "netclass": "Entree_12V",
+        "pattern": "/Alimentation/VIN_RAW"
+      },
+      {
+        "netclass": "Entree_12V",
+        "pattern": "/Alimentation/VIN_FUSED"
+      },
+      {
+        "netclass": "Puissance",
+        "pattern": "/+12V_MOT"
+      },
+      {
+        "netclass": "Puissance",
+        "pattern": "/Alimentation/+5V"
+      },
+      {
+        "netclass": "Puissance",
+        "pattern": "/Alimentation/+5V_PI"
+      },
+      {
+        "netclass": "Puissance",
+        "pattern": "/Alimentation/SW"
+      },
+      {
+        "netclass": "Moteur",
+        "pattern": "/Drivers/DRV_*/OA1"
+      },
+      {
+        "netclass": "Moteur",
+        "pattern": "/Drivers/DRV_*/OA2"
+      },
+      {
+        "netclass": "Moteur",
+        "pattern": "/Drivers/DRV_*/OB1"
+      },
+      {
+        "netclass": "Moteur",
+        "pattern": "/Drivers/DRV_*/OB2"
+      },
+      {
+        "netclass": "Moteur",
+        "pattern": "/Drivers/DRV_*/BRA"
+      },
+      {
+        "netclass": "Moteur",
+        "pattern": "/Drivers/DRV_*/BRB"
+      },
+      {
+        "netclass": "Sorties",
+        "pattern": "/IO/P1_DRAIN"
+      },
+      {
+        "netclass": "Sorties",
+        "pattern": "/IO/P2_DRAIN"
+      },
+      {
+        "netclass": "Sorties",
+        "pattern": "/IO/LED_DRAIN"
+      },
+      {
+        "netclass": "Sorties",
+        "pattern": "/IO/VCC_SENS"
+      },
+      {
+        "netclass": "Sorties",
+        "pattern": "/IO/VCC_SEL"
+      },
+      {
+        "netclass": "Sorties",
+        "pattern": "/Alimentation/FAN_V"
+      },
+      {
+        "netclass": "Alim_logique",
+        "pattern": "/+3V3_MCU"
+      },
+      {
+        "netclass": "Alim_logique",
+        "pattern": "/MCU/+3V3A"
+      },
+      {
+        "netclass": "Alim_logique",
+        "pattern": "/MCU/+3V3_PI"
+      },
+      {
+        "netclass": "Alim_logique",
+        "pattern": "/Drivers/DRV_*/5VOUT"
+      },
+      {
+        "netclass": "Alim_logique",
+        "pattern": "/Drivers/DRV_*/VCP"
+      },
+      {
+        "netclass": "Alim_logique",
+        "pattern": "/Drivers/DRV_*/CPI"
+      },
+      {
+        "netclass": "Alim_logique",
+        "pattern": "/Drivers/DRV_*/CPO"
+      },
+      {
+        "netclass": "Alim_logique",
+        "pattern": "/Alimentation/BOOT"
+      },
+      {
+        "netclass": "Masse",
+        "pattern": "GND"
+      }
+    ]
   },
   "pcbnew": {
     "last_paths": {
@@ -530,7 +753,7 @@
       "netlist": "",
       "plot": "",
       "specctra_dsn": "",
-      "step": "",
+      "step": "../../PCB_Poinconneuse.step",
       "vrml": ""
     },
     "page_layout_descr_file": ""
